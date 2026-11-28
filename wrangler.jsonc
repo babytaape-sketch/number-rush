@@ -3,7 +3,9 @@
   "name": "number-rush-staging",
   "main": "cloudflare/worker.py",
   "compatibility_date": "2026-11-28",
-  "compatibility_flags": ["python_workers"],
+  "compatibility_flags": [
+    "python_workers"
+  ],
   "workers_dev": true,
   "d1_databases": [
     {
@@ -15,5 +17,10 @@
   ],
   "observability": {
     "enabled": true
+  },
+  "assets": {
+    "directory": "./web",
+    "binding": "ASSETS",
+    "run_worker_first": true
   }
 }

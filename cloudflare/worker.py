@@ -266,12 +266,12 @@ async def buy_listing(listing_id: int, request: Request):
             DO UPDATE SET progress=MIN(1,progress+1) WHERE claimed=0""").bind(seller_id, task_date),
         database.prepare("""INSERT INTO market_notifications(user_id,message,created_at)
             SELECT ?, '🛍️ Вы купили номер ' || ? || ' на рынке NUMBER RUSH за ' || ? || ' ₽. Номер уже находится в вашей коллекции.', ?
-            WHERE changes()=1""").bind(uid, listing["number"], str(price), now),
+            WHERE EXISTS (SELECT 1 FROM market_transactions WHERE plate_id=? AND buyer_id=? AND seller_id=? AND created_at=?)""").bind(uid, listing["number"], str(price), now, plate_id, uid, seller_id, now),
         database.prepare("""INSERT INTO market_notifications(user_id,message,created_at)
             SELECT ?, '💰 Ваш номер ' || ? || ' продан за ' || ? || ' ₽. На баланс начислено: ' || ? || ' ₽ (комиссия рынка 5%).', ?
-            WHERE changes()=1""").bind(seller_id, listing["number"], str(price), str(payout), now),
+            WHERE EXISTS (SELECT 1 FROM market_transactions WHERE plate_id=? AND buyer_id=? AND seller_id=? AND created_at=?)""").bind(seller_id, listing["number"], str(price), str(payout), now, plate_id, uid, seller_id, now),
         database.prepare("""DELETE FROM listings WHERE id=? AND listing_type='fixed'
-            AND changes()=1""").bind(listing_id)
+            AND EXISTS (SELECT 1 FROM market_transactions WHERE plate_id=? AND buyer_id=? AND seller_id=? AND created_at=?)""").bind(listing_id, plate_id, uid, seller_id, now)
     ]
     try:
         results = await database.batch(statements)

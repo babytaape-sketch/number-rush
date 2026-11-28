@@ -4176,3 +4176,16 @@ header { margin-bottom: 8px; }
 .inventory-slots-progress span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #d7b76e, #f8df9b); box-shadow: 0 0 12px rgba(215,183,110,.35); }
 .inventory-slots-card .shop-region-price { font-size: 16px; }
 .inventory-slots-card .shop-region-buy:disabled { opacity: .55; cursor: not-allowed; filter: grayscale(.25); }
+
+
+/* Player auctions */
+.auction-market-info { display:grid; gap:4px; margin-top:7px; color:#d5b66e; font-size:10px; font-weight:800; }
+.auction-market-info > b { color:#f1c96e; letter-spacing:1px; }
+.auction-market-info > span { color:var(--muted,#91a0b5); }
+.auction-market-info strong { color:#f5f0e5; font-variant-numeric:tabular-nums; }
+.auction-market-info small { color:#9fe0b0; font-size:10px; }
+.market-auction-item .market-price { gap:7px; }
+.market-auction-item .market-price > strong { color:#f0c86c; }
+.market-auction-item .market-price .market-action { min-height:34px; }
+.market-auction-item .market-price .market-action + .market-action { border-color:rgba(222,181,91,.38); background:rgba(222,181,91,.09); color:#f0d18a; }
+.market-auction-item .market-action:disabled { opacity:.4; cursor:not-allowed; }

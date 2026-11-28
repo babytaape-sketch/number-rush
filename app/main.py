@@ -2289,6 +2289,9 @@ def bid_on_auction(listing_id: int, payload: AuctionBidRequest, authorization: s
             "SELECT * FROM auction_bids WHERE listing_id=? AND is_active=1", (listing_id,)
         ).fetchall()
         current_price, leader = auction_current_price(listing["price"], active)
+        # Keep the live auction price so it never falls back to the starting price
+        # after an outbid bidder's escrow has been released.
+        con.execute("UPDATE listings SET price=? WHERE id=?", (current_price, listing_id))
         for bid in active:
             if leader and bid["bidder_id"] != leader["bidder_id"]:
                 con.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (bid["max_bid"], bid["bidder_id"]))

@@ -290,30 +290,35 @@ async def settle_due_auctions(request: Request, now: int | None = None):
         ]
         # Every payout is chained to the successful listing deletion. A concurrent
         # scheduled invocation therefore sees changes()=0 and cannot pay twice.
+        # Use the committed market transaction as the durable settlement marker.
+        # Side effects are independent: a missing user row must not block later refunds.
+        marker = """EXISTS(SELECT 1 FROM market_transactions
+            WHERE plate_id=? AND buyer_id=? AND seller_id=? AND price=? AND created_at=?)"""
+        marker_args = (listing["plate_id"], winner["bidder_id"], listing["seller_id"], final_price, now)
         for bid in bids:
             refund = int(bid["max_bid"]) if int(bid.get("reserved") or 0) else 0
             if str(bid["bidder_id"]) == str(winner["bidder_id"]) and refund:
                 refund = max(0, refund-final_price)
             if refund:
-                statements.append(database.prepare("""UPDATE users SET coins=coins+?
-                    WHERE user_id=? AND changes()=1""").bind(refund, bid["bidder_id"]))
+                statements.append(database.prepare(f"""UPDATE users SET coins=coins+?
+                    WHERE user_id=? AND {marker}""").bind(refund, bid["bidder_id"], *marker_args))
         statements.extend([
-            database.prepare("""UPDATE users SET coins=coins+?,xp=COALESCE(xp,0)+15
-                WHERE user_id=? AND changes()=1""").bind(seller_payout, listing["seller_id"]),
-            database.prepare("""UPDATE users SET xp=COALESCE(xp,0)+5
-                WHERE user_id=? AND changes()=1""").bind(winner["bidder_id"]),
-            database.prepare("""UPDATE auction_bids SET is_active=0,reserved=0
-                WHERE listing_id=? AND changes()=1""").bind(listing["id"]),
-            database.prepare("""INSERT INTO market_notifications(user_id,message,created_at)
-                SELECT ?,?,? WHERE changes()>0""").bind(
-                    winner["bidder_id"], f"🏆 Вы выиграли аукцион NUMBER RUSH! Номер: {plate['number']}. Итоговая цена: {final_price:,} ₽. Номер уже находится в вашей коллекции.".replace(",", " "), now),
-            database.prepare("""INSERT INTO market_notifications(user_id,message,created_at)
-                SELECT ?,?,? WHERE changes()>0""").bind(
-                    listing["seller_id"], f"💰 Ваш номер {plate['number']} продан на аукционе за {final_price:,} ₽. На баланс начислено: {seller_payout:,} ₽ (комиссия рынка 5%).".replace(",", " "), now),
-            database.prepare("""INSERT INTO daily_task_progress(user_id,task_date,task_key,progress,claimed)
-                SELECT ?,?,'sell_1',1,0 WHERE changes()>0
+            database.prepare(f"""UPDATE users SET coins=coins+?,xp=COALESCE(xp,0)+15
+                WHERE user_id=? AND {marker}""").bind(seller_payout, listing["seller_id"], *marker_args),
+            database.prepare(f"""UPDATE users SET xp=COALESCE(xp,0)+5
+                WHERE user_id=? AND {marker}""").bind(winner["bidder_id"], *marker_args),
+            database.prepare(f"""UPDATE auction_bids SET is_active=0,reserved=0
+                WHERE listing_id=? AND {marker}""").bind(listing["id"], *marker_args),
+            database.prepare(f"""INSERT INTO market_notifications(user_id,message,created_at)
+                SELECT ?,?,? WHERE {marker}""").bind(
+                    winner["bidder_id"], f"🏆 Вы выиграли аукцион NUMBER RUSH! Номер: {plate['number']}. Итоговая цена: {final_price:,} ₽. Номер уже находится в вашей коллекции.".replace(",", " "), now, *marker_args),
+            database.prepare(f"""INSERT INTO market_notifications(user_id,message,created_at)
+                SELECT ?,?,? WHERE {marker}""").bind(
+                    listing["seller_id"], f"💰 Ваш номер {plate['number']} продан на аукционе за {final_price:,} ₽. На баланс начислено: {seller_payout:,} ₽ (комиссия рынка 5%).".replace(",", " "), now, *marker_args),
+            database.prepare(f"""INSERT INTO daily_task_progress(user_id,task_date,task_key,progress,claimed)
+                SELECT ?,?,'sell_1',1,0 WHERE {marker}
                 ON CONFLICT(user_id,task_date,task_key) DO UPDATE SET progress=MIN(1,progress+1)
-                WHERE claimed=0""").bind(listing["seller_id"], task_date)
+                WHERE claimed=0""").bind(listing["seller_id"], task_date, *marker_args)
         ])
         await database.batch(statements)
 

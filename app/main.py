@@ -1993,6 +1993,10 @@ def collection(authorization: str | None = Header(default=None)):
     user = current_user(authorization)
 
     with db() as con:
+        # Завершаем истёкшие аукционы до чтения коллекции:
+        # выигранные номера сразу переходят победителю, объявления исчезают с рынка.
+        con.execute("BEGIN IMMEDIATE")
+        settle_due_market_listings(con)
         rows = con.execute(
             """
             SELECT
@@ -2016,6 +2020,7 @@ def collection(authorization: str | None = Header(default=None)):
             """,
             (user["user_id"],)
         ).fetchall()
+        con.commit()
 
     result = []
 
@@ -2166,7 +2171,7 @@ def auction_settlement_loop():
                 con.commit()
         except Exception as exc:
             print(f"Auction settlement error: {exc}")
-        time.sleep(5)
+        time.sleep(1)
 
 
 @app.get("/api/market")

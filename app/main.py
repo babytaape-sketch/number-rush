@@ -2296,7 +2296,7 @@ def bid_on_auction(listing_id: int, payload: AuctionBidRequest, authorization: s
         existing = con.execute(
             "SELECT * FROM auction_bids WHERE listing_id=? AND bidder_id=?", (listing_id, uid)
         ).fetchone()
-        minimum = start_price if not active else current_price + auction_min_step(current_price)
+        minimum = start_price if not current_leader else current_price + auction_min_step(current_price)
         if existing and int(existing["is_active"]):
             minimum = max(minimum, int(existing["max_bid"]) + 1)
         if payload.max_bid < minimum:

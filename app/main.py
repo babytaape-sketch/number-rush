@@ -250,6 +250,9 @@ with db() as con:
         con.execute("ALTER TABLE listings ADD COLUMN auction_started_at INTEGER")
     if "auction_ends_at" not in listing_columns:
         con.execute("ALTER TABLE listings ADD COLUMN auction_ends_at INTEGER")
+    if "auction_start_price" not in listing_columns:
+        con.execute("ALTER TABLE listings ADD COLUMN auction_start_price INTEGER")
+        con.execute("UPDATE listings SET auction_start_price=price WHERE listing_type='auction'")
 
     con.execute("""CREATE TABLE IF NOT EXISTS app_migrations (migration_id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)""")
     inventory_migration = "backfill_inventory_slots_for_existing_collections_v1"
@@ -2069,6 +2072,7 @@ def auction_min_step(price):
 
 
 def auction_current_price(start_price, bids):
+    # Proxy bidding: все максимальные ставки остаются активными и зарезервированными.
     active = sorted(
         [dict(row) for row in bids if int(row["is_active"])],
         key=lambda item: (-int(item["max_bid"]), int(item["created_at"]), int(item["id"]))
@@ -2098,13 +2102,15 @@ def settle_due_market_listings(con, now=None):
         if not listing["auction_ends_at"] or int(listing["auction_ends_at"]) > now:
             continue
 
-        final_price, winner = auction_current_price(listing["price"], bids)
+        start_price = int(listing["auction_start_price"] or listing["price"])
+        final_price, winner = auction_current_price(start_price, bids)
         if not winner:
             continue
-        # The leading bidder is the only one whose maximum is still reserved.
-        refund = max(0, int(winner["max_bid"]) - final_price)
-        if refund:
-            con.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (refund, winner["bidder_id"]))
+        # Возвращаем резерв всем участникам; победитель платит только итоговую цену.
+        for bid in bids:
+            refund = int(bid["max_bid"]) - (final_price if bid["bidder_id"] == winner["bidder_id"] else 0)
+            if refund > 0:
+                con.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (refund, bid["bidder_id"]))
         seller_payout = int(final_price * (1 - MARKET_SELLER_FEE_RATE))
         con.execute(
             "UPDATE users SET coins=coins+?, xp=xp+15 WHERE user_id=?",
@@ -2162,7 +2168,9 @@ def market(authorization: str | None = Header(default=None)):
             active_bids = con.execute(
                 "SELECT * FROM auction_bids WHERE listing_id=? AND is_active=1", (item["id"],)
             ).fetchall() if is_auction else []
-            current_price, leader = auction_current_price(item["price"], active_bids) if is_auction else (item["price"], None)
+            start_price = int(item.get("auction_start_price") or item["price"])
+            current_price, leader = auction_current_price(start_price, active_bids) if is_auction else (item["price"], None)
+            item["starting_price"] = start_price if is_auction else item["price"]
             item["current_price"] = current_price
             item["price"] = current_price
             item["auction_started"] = bool(item["auction_started_at"])
@@ -2222,10 +2230,11 @@ def list_plate(payload: ListingRequest, authorization: str | None = Header(defau
         try:
             con.execute(
                 """INSERT INTO listings
-                (plate_id, seller_id, price, created_at, listing_type, auction_expires_at)
-                VALUES (?, ?, ?, ?, ?, ?)""",
+                (plate_id, seller_id, price, created_at, listing_type, auction_expires_at, auction_start_price)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (payload.plate_id, user["user_id"], payload.price, now,
-                 payload.listing_type, now + MARKET_AUCTION_WAIT_SECONDS if payload.listing_type == "auction" else None)
+                 payload.listing_type, now + MARKET_AUCTION_WAIT_SECONDS if payload.listing_type == "auction" else None,
+                 payload.price if payload.listing_type == "auction" else None)
             )
             con.commit()
         except sqlite3.IntegrityError:
@@ -2258,13 +2267,17 @@ def bid_on_auction(listing_id: int, payload: AuctionBidRequest, authorization: s
             "SELECT * FROM auction_bids WHERE listing_id=? AND is_active=1", (listing_id,)
         ).fetchall()
         current_price, _ = auction_current_price(listing["price"], active)
-        minimum = int(listing["price"]) if not active else current_price + auction_min_step(current_price)
-        if payload.max_bid < minimum:
-            con.rollback()
-            raise HTTPException(400, f"Минимальная ставка — {minimum:,} ₽.".replace(",", " "))
+        start_price = int(listing["auction_start_price"] or listing["price"])
+        current_price, current_leader = auction_current_price(start_price, active)
         existing = con.execute(
             "SELECT * FROM auction_bids WHERE listing_id=? AND bidder_id=?", (listing_id, uid)
         ).fetchone()
+        minimum = start_price if not active else current_price + auction_min_step(current_price)
+        if existing and int(existing["is_active"]):
+            minimum = max(minimum, int(existing["max_bid"]) + 1)
+        if payload.max_bid < minimum:
+            con.rollback()
+            raise HTTPException(400, f"Минимальная ставка — {minimum:,} ₽.".replace(",", " "))
         collection_size = con.execute("SELECT COUNT(*) FROM plates WHERE owner_id=?", (uid,)).fetchone()[0]
         capacity = con.execute("SELECT inventory_slots, legendary_spins_pending FROM users WHERE user_id=?", (uid,)).fetchone()
         own_reserved_slot = bool(existing and int(existing["is_active"]))
@@ -2302,15 +2315,8 @@ def bid_on_auction(listing_id: int, payload: AuctionBidRequest, authorization: s
         active = con.execute(
             "SELECT * FROM auction_bids WHERE listing_id=? AND is_active=1", (listing_id,)
         ).fetchall()
-        current_price, leader = auction_current_price(listing["price"], active)
-        # Keep the live auction price so it never falls back to the starting price
-        # after an outbid bidder's escrow has been released.
-        con.execute("UPDATE listings SET price=? WHERE id=?", (current_price, listing_id))
+        current_price, leader = auction_current_price(start_price, active)
         con.execute("UPDATE auction_bid_history SET amount=? WHERE id=?", (current_price, history_cursor.lastrowid))
-        for bid in active:
-            if leader and bid["bidder_id"] != leader["bidder_id"]:
-                con.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (bid["max_bid"], bid["bidder_id"]))
-                con.execute("UPDATE auction_bids SET is_active=0 WHERE id=?", (bid["id"],))
         if not listing["auction_started_at"]:
             con.execute(
                 "UPDATE listings SET auction_started_at=?, auction_ends_at=? WHERE id=?",

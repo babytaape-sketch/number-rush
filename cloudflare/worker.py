@@ -1,22 +1,23 @@
-"""Cloudflare staging health endpoint for NUMBER RUSH.
+"""Isolated Cloudflare staging health endpoint for NUMBER RUSH.
 
-This is deliberately isolated from the production Telegram bot and game data.
-It verifies the Worker runtime and, when configured, the D1 binding.
+This worker is intentionally disconnected from production data and Telegram.
 """
 from workers import Response, WorkerEntrypoint
 
 
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
-        if request.method != "GET" or not request.url.endswith("/health"):
+        path = request.url.split("?", 1)[0].rstrip("/")
+        if request.method != "GET" or path != "/health":
             return Response.json({
                 "ok": False,
                 "service": "NUMBER RUSH Cloudflare staging",
                 "message": "Staging scaffold only; game API migration is in progress.",
-            }, status=503)
+            }, status=404)
 
         result = {
             "ok": True,
+            "ready": False,
             "service": "NUMBER RUSH Cloudflare staging",
             "production": False,
             "database": "not_configured",
@@ -28,9 +29,10 @@ class Default(WorkerEntrypoint):
             ).all()
             result["database"] = "connected"
             result["tables"] = [row["name"] for row in tables.results]
-        except Exception as exc:
-            result["database"] = "unavailable"
-            result["database_error"] = str(exc)[:240]
-            return Response.json(result, status=503)
+            result["ready"] = True
+        except Exception:
+            # Missing D1 binding is expected until the user's Cloudflare account
+            # is connected. Do not expose runtime or binding details publicly.
+            result["database"] = "not_configured"
 
         return Response.json(result)

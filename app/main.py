@@ -1979,7 +1979,14 @@ def collection(authorization: str | None = Header(default=None)):
                 ) AS is_listed,
                 (
                     SELECT l.id FROM listings l WHERE l.plate_id=p.id LIMIT 1
-                ) AS listing_id
+                ) AS listing_id,
+                (
+                    SELECT l.listing_type FROM listings l WHERE l.plate_id=p.id LIMIT 1
+                ) AS listing_type,
+                (
+                    SELECT COUNT(*) FROM auction_bid_history h
+                    WHERE h.listing_id=(SELECT l.id FROM listings l WHERE l.plate_id=p.id LIMIT 1)
+                ) AS listing_bid_count
             FROM plates p
             WHERE p.owner_id=?
             ORDER BY p.id DESC

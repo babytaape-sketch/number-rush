@@ -9,7 +9,7 @@ class StructuralRarityCandidateTests(unittest.TestCase):
             "А314ВЕ 23": "Common",
             "А777ВЕ 23": "Rare",
             "Е911КХ 77": "Uncommon",
-            "А070АА 70": "Epic",
+            "А070АА 70": "Legendary",
             "А456ВА 77": "Epic",
             "А123АА 77": "Legendary",
             "А001АА 77": "Legendary",
@@ -20,7 +20,7 @@ class StructuralRarityCandidateTests(unittest.TestCase):
                 result = analyze_standard_plate(number)
                 self.assertTrue(result["supported"])
                 self.assertEqual(result["structural_rarity_candidate"], tier)
-                self.assertEqual(result["structural_model"], "five_tier_exhaustive_v1")
+                self.assertEqual(result["structural_model"], "five_tier_exact_intersection_v2")
 
     def test_market_and_history_do_not_change_structural_tier(self):
         ordinary = analyze_standard_plate("А777ВЕ 23")

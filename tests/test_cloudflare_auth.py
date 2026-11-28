@@ -3,7 +3,10 @@ import hmac
 import json
 import unittest
 from urllib.parse import urlencode
+from pathlib import Path
+import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cloudflare"))
 from telegram_auth import validate_telegram_init_data
 
 

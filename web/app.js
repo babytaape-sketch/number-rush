@@ -624,7 +624,8 @@ function renderMarket() {
                                 <div class="auction-market-info">
                                     <b>🔨 АУКЦИОН</b>
                                     <span>${p.bid_count} ставок · ${timeLabel}: <strong data-auction-countdown="${Number(p.auction_seconds_left || 0)}">${formatAuctionTime(p.auction_seconds_left)}</strong></span>
-                                    ${p.my_max_bid ? `<small>${p.my_is_leading ? "Вы лидируете" : "Ваша автоставка"} · лимит ${formatRubles(p.my_max_bid)}</small>` : ""}
+                                    ${p.my_max_bid ? `<small>${p.my_is_leading ? "Вы лидируете" : "Ваша ставка"} · лимит ${formatRubles(p.my_max_bid)}</small>` : ""}
+                                    ${p.bid_history?.length ? `<small>История ставок: ${p.bid_history.slice().reverse().map(bid => formatRubles(bid.amount)).join(" · ")}</small>` : ""}
                                 </div>` : ""}
                         </div>
                     </div>

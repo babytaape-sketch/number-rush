@@ -260,8 +260,8 @@ async def settle_due_auctions(request: Request, now: int | None = None):
 @app.get("/api/market")
 async def market(request: Request):
     user = await current_user(request)
-    rows = await db(request).prepare("""SELECT l.id, l.plate_id, l.seller_id, l.price, l.created_at,
-        l.listing_type, p.number, p.rarity
+    await settle_due_auctions(request)
+    rows = await db(request).prepare("""SELECT l.*, p.number, p.rarity
         FROM listings l JOIN plates p ON p.id=l.plate_id
         ORDER BY l.id DESC""").all()
     result = []
@@ -273,15 +273,24 @@ async def market(request: Request):
         item["market_value"] = int(plate_value(item["number"], item["rarity"]))
         item["tags"] = []
         item["analysis"] = None
-        item["bid_count"] = 0
-        item["bid_history"] = []
-        item["current_price"] = int(item["price"])
-        item["starting_price"] = int(item["price"])
-        item["auction_started"] = False
-        item["auction_seconds_left"] = 0
-        item["my_is_leading"] = False
-        item["my_max_bid"] = None
-        item["my_auto_bid"] = False
+        is_auction = item["listing_type"] == "auction"
+        bids = await db(request).prepare("""SELECT * FROM auction_bids
+            WHERE listing_id=? AND is_active=1 ORDER BY max_bid DESC,created_at ASC,id ASC""").bind(item["id"]).all() if is_auction else None
+        active = [dict(b) for b in bids.results] if bids else []
+        current_price, leader = auction_current_price(int(item["price"]), active) if is_auction else (int(item["price"]), None)
+        history = await db(request).prepare("""SELECT amount,is_auto,created_at FROM auction_bid_history
+            WHERE listing_id=? ORDER BY id DESC LIMIT 5""").bind(item["id"]).all() if is_auction else None
+        my_bid = next((b for b in active if b["bidder_id"] == user["user_id"]), None)
+        item["bid_count"] = int((await db(request).prepare("SELECT COUNT(*) AS n FROM auction_bid_history WHERE listing_id=?").bind(item["id"]).first())["n"]) if is_auction else 0
+        item["bid_history"] = [{"amount": int(b["amount"]), "is_auto": bool(b["is_auto"]), "created_at": int(b["created_at"])} for b in history.results] if history else []
+        item["current_price"] = current_price
+        item["price"] = current_price
+        item["starting_price"] = int(item.get("auction_start_price") or item["price"]) if is_auction else int(item["price"])
+        item["auction_started"] = bool(item.get("auction_started_at"))
+        item["auction_seconds_left"] = max(0, int(item.get("auction_ends_at") or 0)-int(time.time()) if item["auction_started"] else int(item.get("auction_expires_at") or 0)-int(time.time())) if is_auction else 0
+        item["my_is_leading"] = bool(leader and leader["bidder_id"] == user["user_id"])
+        item["my_max_bid"] = int(my_bid["max_bid"]) if my_bid else None
+        item["my_auto_bid"] = bool(my_bid["auto_bid"]) if my_bid else False
         result.append(item)
     return result
 
@@ -298,22 +307,33 @@ async def list_plate(request: Request):
         raise HTTPException(400, "Некорректные данные объявления.")
     if price < 1 or price > 10000000:
         raise HTTPException(400, "Цена должна быть от 1 до 10 000 000 ₽.")
-    if listing_type != "fixed":
-        raise HTTPException(400, "Аукционы временно недоступны на Cloudflare до переноса механики ставок.")
+    if listing_type not in {"fixed", "auction"}:
+        raise HTTPException(400, "Неизвестный тип объявления.")
     database = db(request)
-    plate = await database.prepare("SELECT id FROM plates WHERE id=? AND owner_id=?").bind(plate_id, user["user_id"]).first()
+    plate = await database.prepare("SELECT id,number,rarity FROM plates WHERE id=? AND owner_id=?").bind(plate_id, user["user_id"]).first()
     if not plate:
         raise HTTPException(404, "Номер не найден в коллекции.")
+    now = int(time.time())
+    if listing_type == "auction":
+        estimated = int(plate_value(plate["number"], plate["rarity"]))
+        minimum = max(100, int(math.ceil(estimated * 0.5 / 50) * 50))
+        if price < minimum:
+            raise HTTPException(400, f"Минимальная стартовая цена для этого номера — {minimum:,} ₽.".replace(",", " "))
     try:
-        await database.prepare("""INSERT INTO listings
-            (plate_id, seller_id, price, created_at, listing_type)
-            VALUES (?, ?, ?, ?, 'fixed')""").bind(plate_id, user["user_id"], price, int(time.time())).run()
+        if listing_type == "auction":
+            await database.prepare("""INSERT INTO listings
+                (plate_id,seller_id,price,created_at,listing_type,auction_expires_at,auction_start_price)
+                VALUES (?,?,?,?, 'auction',?,?)""").bind(plate_id,user["user_id"],price,now,now+MARKET_AUCTION_WAIT_SECONDS,price).run()
+        else:
+            await database.prepare("""INSERT INTO listings
+                (plate_id, seller_id, price, created_at, listing_type)
+                VALUES (?, ?, ?, ?, 'fixed')""").bind(plate_id, user["user_id"], price, now).run()
     except Exception as exc:
         message = str(exc).lower()
         if "unique" in message or "constraint" in message:
             raise HTTPException(409, "Этот номер уже выставлен на рынок.")
         raise
-    return {"ok": True, "listing_type": "fixed"}
+    return {"ok": True, "listing_type": listing_type}
 
 
 @app.post("/api/market/{listing_id}/buy")

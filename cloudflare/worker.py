@@ -59,7 +59,7 @@ async def frontend(path: str, request: Request):
     return Response(
         content=body,
         status_code=upstream.status,
-        headers=dict(upstream.headers),
+        headers=upstream.headers,
     )
 
 

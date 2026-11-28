@@ -51,6 +51,8 @@ const headers = { "Content-Type": "application/json" };
 
 let marketCache = [];
 let collectionCache = [];
+let collectionSelectMode = false;
+const selectedCollectionIds = new Set();
 
 if (initData) {
     headers.Authorization = "tma " + initData;
@@ -924,7 +926,67 @@ function openCollectionPlateDetails(plateId) {
     overlay.querySelector(".plate-details-close")?.focus();
 }
 
+$("items").addEventListener("change", event => {
+    const checkbox = event.target.closest("[data-select-plate]");
+    if (!checkbox) return;
+    const id = Number(checkbox.dataset.selectPlate);
+    if (checkbox.checked) selectedCollectionIds.add(id);
+    else selectedCollectionIds.delete(id);
+    renderCollection();
+});
+
+$("collection-select-toggle")?.addEventListener("click", () => {
+    collectionSelectMode = !collectionSelectMode;
+    if (!collectionSelectMode) selectedCollectionIds.clear();
+    const button = $("collection-select-toggle");
+    if (button) {
+        button.setAttribute("aria-pressed", String(collectionSelectMode));
+        button.textContent = collectionSelectMode ? "ГОТОВО" : "ВЫБРАТЬ";
+        button.classList.toggle("is-open", collectionSelectMode);
+    }
+    renderCollection();
+});
+
+$("collection-bulk-sell")?.addEventListener("click", async () => {
+    const plates = collectionCache.filter(p => selectedCollectionIds.has(Number(p.id)) && !p.is_listed);
+    if (!plates.length) return;
+    const total = plates.reduce((sum, p) => sum + Number(p.quick_sell_price || 0), 0);
+    if (!confirm(`Продать ${plates.length} номеров за ${formatRubles(total)}? Номера будут удалены из коллекции.`)) return;
+    let sold = 0;
+    const failed = [];
+    for (const plate of plates) {
+        try {
+            await api(`/api/plates/${plate.id}/quick-sell`, { method: "POST" });
+            collectionCache = collectionCache.filter(p => Number(p.id) !== Number(plate.id));
+            selectedCollectionIds.delete(Number(plate.id));
+            sold++;
+        } catch (error) {
+            failed.push(`${plate.number}: ${error.message}`);
+        }
+    }
+    renderCollection();
+    await refresh();
+    if (failed.length) alert(`Продано: ${sold}. Не удалось продать: ${failed.join("; ")}`);
+});
+
+function updateCollectionSelectionControls() {
+    const button = $("collection-bulk-sell");
+    if (!button) return;
+    const count = selectedCollectionIds.size;
+    button.hidden = !collectionSelectMode || count === 0;
+    button.textContent = `ПРОДАТЬ (${count})`;
+}
+
 $("items").addEventListener("click", event => {
+    if (collectionSelectMode && !event.target.closest("button, input, label")) {
+        const card = event.target.closest(".collection-item");
+        const checkbox = card?.querySelector("[data-select-plate]");
+        if (checkbox) {
+            checkbox.checked = !checkbox.checked;
+            checkbox.dispatchEvent(new Event("change", { bubbles: true }));
+            return;
+        }
+    }
     const detailsButton = event.target.closest("[data-plate-details]");
     const quickButton = event.target.closest("[data-quick-sell]");
     const listButton = event.target.closest("[data-list-plate]");
@@ -985,9 +1047,14 @@ function renderCollection() {
     const count = $("collection-count");
     if (count) count.textContent = collectionCache.length + " из " + collectionSlots + " номеров";
 
+    for (const id of [...selectedCollectionIds]) {
+        if (!collectionCache.some(p => Number(p.id) === id && !p.is_listed)) selectedCollectionIds.delete(id);
+    }
+    updateCollectionSelectionControls();
     root.innerHTML = rows.length
         ? rows.map(p => `
-            <article class="item collection-item">
+            <article class="item collection-item ${collectionSelectMode && !p.is_listed ? "collection-selectable" : ""} ${selectedCollectionIds.has(Number(p.id)) ? "is-selected" : ""}">
+                ${collectionSelectMode && !p.is_listed ? `<label class="collection-select-check"><input type="checkbox" data-select-plate="${p.id}" ${selectedCollectionIds.has(Number(p.id)) ? "checked" : ""}><span></span></label>` : ""}
                 <div class="collection-plate-wrap">
                     ${createMiniPlate(p.number, p.rarity)}
                 </div>

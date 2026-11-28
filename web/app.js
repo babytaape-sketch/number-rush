@@ -621,7 +621,7 @@ function renderMarket() {
                         <div class="market-plate-wrap">${createMiniPlate(p.number, p.rarity)}</div>
                         <div class="market-meta">
                             <span class="market-rarity" data-rarity="${escapeHtml(p.rarity)}">${escapeHtml(rarityNames[p.rarity] || p.rarity)}</span>
-                            ${renderTags(p.tags)}
+                            <button type="button" class="collection-details-button market-details-button" data-market-details="${p.listing_id}">ПОДРОБНЕЕ <span>↗</span></button>
                             ${auction ? `
                                 <div class="auction-market-info">
                                     <b>🔨 АУКЦИОН</b>
@@ -646,6 +646,41 @@ function renderMarket() {
         : '<div class="empty">Ничего не найдено. Измени фильтры или поисковый запрос.</div>';
 }
 
+$("market-items")?.addEventListener("click", event => {
+    const button = event.target.closest("[data-market-details]");
+    if (button) openMarketPlateDetails(Number(button.dataset.marketDetails));
+});
+
+function openMarketPlateDetails(listingId) {
+    const plate = marketCache.find(item => Number(item.listing_id) === Number(listingId));
+    if (!plate) return;
+    const overlay = document.createElement("div");
+    overlay.className = "plate-details-overlay";
+    overlay.innerHTML = `
+        <section class="plate-details-modal" role="dialog" aria-modal="true" aria-labelledby="market-plate-details-title">
+            <button type="button" class="plate-details-close" aria-label="Закрыть">×</button>
+            <h3 id="market-plate-details-title">Информация о номере</h3>
+            ${createMiniPlate(plate.number, plate.rarity)}
+            <div class="plate-details-rarity">${escapeHtml(rarityNames[plate.rarity] || plate.rarity)}</div>
+            <div class="plate-details-value">Оценка: <strong>${formatRubles(plate.market_value || 0)}</strong></div>
+            <div class="plate-details-section-title">Особенности номера</div>
+            ${Array.isArray(plate.tags) && plate.tags.length
+                ? `<div class="plate-details-tags">${plate.tags.map(tag => `<span class="plate-details-tag">${escapeHtml(tag)}</span>`).join("")}</div>`
+                : '<p class="plate-details-empty">Для этого номера пока нет дополнительных особенностей.</p>'}
+        </section>`;
+    const close = () => overlay.remove();
+    overlay.addEventListener("click", event => {
+        if (event.target === overlay || event.target.closest(".plate-details-close")) close();
+    });
+    document.addEventListener("keydown", function onEscape(event) {
+        if (event.key === "Escape" && document.body.contains(overlay)) {
+            close();
+            document.removeEventListener("keydown", onEscape);
+        }
+    });
+    document.body.appendChild(overlay);
+    overlay.querySelector(".plate-details-close")?.focus();
+}
 setInterval(() => {
     document.querySelectorAll("[data-auction-countdown]").forEach(node => {
         const next = Math.max(0, Number(node.dataset.auctionCountdown || 0) - 1);

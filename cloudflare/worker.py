@@ -310,7 +310,7 @@ async def settle_due_auctions(request: Request, now: int | None = None):
                 SELECT ?,?,? WHERE changes()>0""").bind(
                     listing["seller_id"], f"💰 Ваш номер {plate['number']} продан на аукционе за {final_price:,} ₽. На баланс начислено: {seller_payout:,} ₽ (комиссия рынка 5%).".replace(",", " "), now),
             database.prepare("""INSERT INTO daily_task_progress(user_id,task_date,task_key,progress,claimed)
-                SELECT ?,?,'sell_1',1,0 WHERE changes()=1
+                SELECT ?,?,'sell_1',1,0 WHERE changes()>0
                 ON CONFLICT(user_id,task_date,task_key) DO UPDATE SET progress=MIN(1,progress+1)
                 WHERE claimed=0""").bind(listing["seller_id"], task_date)
         ])

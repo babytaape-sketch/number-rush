@@ -81,6 +81,14 @@ def db():
     con.row_factory = sqlite3.Row
     return con
 
+def reserved_auction_slots(con, user_id):
+    return int(con.execute(
+        """SELECT COUNT(*) FROM auction_bids b
+        JOIN listings l ON l.id=b.listing_id
+        WHERE b.bidder_id=? AND b.is_active=1 AND l.listing_type='auction'""",
+        (str(user_id),)
+    ).fetchone()[0])
+
 
 def init_db():
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
@@ -405,7 +413,7 @@ def create_star_invoice(package_id: str, authorization: str | None = Header(defa
                 "SELECT inventory_slots, legendary_spins_pending FROM users WHERE user_id=?",
                 (user["user_id"],)
             ).fetchone()
-        if count + int(capacity["legendary_spins_pending"] or 0) >= int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
+        if count + int(capacity["legendary_spins_pending"] or 0) + reserved_auction_slots(con, user["user_id"]) >= int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
             raise HTTPException(400, "Коллекция заполнена: сначала освободи место или увеличь количество слотов.")
     if not BOT_TOKEN:
         raise HTTPException(503, "Оплата Stars временно недоступна")
@@ -1801,7 +1809,7 @@ def spin(free: bool = False, bonus: bool = False, legendary: bool = False, autho
             (uid,)
         ).fetchone()[0]
         reserved_pending = max(0, int(row["legendary_spins_pending"] or 0) - (1 if legendary else 0))
-        if collection_size + reserved_pending >= int(row["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
+        if collection_size + reserved_pending + reserved_auction_slots(con, uid) >= int(row["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
             con.rollback()
             raise HTTPException(
                 400,
@@ -2104,6 +2112,7 @@ def settle_due_market_listings(con, now=None):
             (listing["plate_id"], winner["bidder_id"], listing["seller_id"], final_price, now)
         )
         update_daily_task(con, listing["seller_id"], "sell_1", now)
+        con.execute("UPDATE auction_bids SET is_active=0 WHERE listing_id=?", (listing["id"],))
         con.execute("DELETE FROM listings WHERE id=?", (listing["id"],))
 
 
@@ -2242,6 +2251,13 @@ def bid_on_auction(listing_id: int, payload: AuctionBidRequest, authorization: s
         existing = con.execute(
             "SELECT * FROM auction_bids WHERE listing_id=? AND bidder_id=?", (listing_id, uid)
         ).fetchone()
+        collection_size = con.execute("SELECT COUNT(*) FROM plates WHERE owner_id=?", (uid,)).fetchone()[0]
+        capacity = con.execute("SELECT inventory_slots, legendary_spins_pending FROM users WHERE user_id=?", (uid,)).fetchone()
+        own_reserved_slot = bool(existing and int(existing["is_active"]))
+        reservations_excluding_this = reserved_auction_slots(con, uid) - (1 if own_reserved_slot else 0)
+        if collection_size + int(capacity["legendary_spins_pending"] or 0) + reservations_excluding_this >= int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
+            con.rollback()
+            raise HTTPException(400, "Не хватает свободного места в коллекции для участия в аукционе.")
         old_reserved = int(existing["max_bid"]) if existing and int(existing["is_active"]) else 0
         delta = int(payload.max_bid) - old_reserved
         balance = con.execute("SELECT coins FROM users WHERE user_id=?", (uid,)).fetchone()
@@ -2319,7 +2335,7 @@ def buy_listing(listing_id: int, authorization: str | None = Header(default=None
             raise HTTPException(400, "Нельзя купить собственное объявление.")
         collection_size = con.execute("SELECT COUNT(*) FROM plates WHERE owner_id=?", (uid,)).fetchone()[0]
         capacity = con.execute("SELECT inventory_slots, legendary_spins_pending FROM users WHERE user_id=?", (uid,)).fetchone()
-        if collection_size + int(capacity["legendary_spins_pending"] or 0) >= int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
+        if collection_size + int(capacity["legendary_spins_pending"] or 0) + reserved_auction_slots(con, uid) >= int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
             con.rollback()
             raise HTTPException(400, "Коллекция заполнена: освободи место или купи дополнительные слоты.")
         sold_plate = con.execute("SELECT number, rarity FROM plates WHERE id=?", (listing["plate_id"],)).fetchone()
@@ -2457,7 +2473,7 @@ def telegram_polling():
                                     "SELECT inventory_slots, legendary_spins_pending FROM users WHERE user_id=?",
                                     (str(payload["user_id"]),)
                                 ).fetchone()
-                            valid = count + int(capacity["legendary_spins_pending"] or 0) < int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS)
+                            valid = count + int(capacity["legendary_spins_pending"] or 0) + reserved_auction_slots(con, str(payload["user_id"])) < int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS)
                     except Exception:
                         valid = False
                     telegram_request("answerPreCheckoutQuery", {
@@ -2501,7 +2517,7 @@ def telegram_polling():
                                         capacity = con.execute(
                                             "SELECT inventory_slots, legendary_spins_pending FROM users WHERE user_id=?", (uid,)
                                         ).fetchone()
-                                        if collection_size + int(capacity["legendary_spins_pending"] or 0) >= int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
+                                        if collection_size + int(capacity["legendary_spins_pending"] or 0) + reserved_auction_slots(con, uid) >= int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
                                             con.execute(
                                                 "DELETE FROM star_payments WHERE telegram_charge_id=?",
                                                 (payment["telegram_payment_charge_id"],)

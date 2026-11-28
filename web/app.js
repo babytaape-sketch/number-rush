@@ -1291,20 +1291,59 @@ async function purchaseRegionChoice(button) {
 }
 
 async function purchaseLegendaryForTest(button) {
-    if (!button || button.disabled) return;
+    if (!button || button.disabled || spinInProgress) return;
+    if (collectionCache.length >= 50) {
+        showCollectionFullModal();
+        return;
+    }
+
+    document.querySelectorAll(".plate-details-overlay:not(.collection-full-overlay)").forEach(overlay => overlay.remove());
+    const previousRarity = $("rarity");
+    if (previousRarity) {
+        previousRarity.textContent = "";
+        previousRarity.style.color = "";
+        previousRarity.classList.remove(
+            "rarity-reveal-common", "rarity-reveal-uncommon", "rarity-reveal-rare",
+            "rarity-reveal-epic", "rarity-reveal-legendary"
+        );
+    }
+    const previousAnalysis = $("plate-analysis");
+    if (previousAnalysis) previousAnalysis.innerHTML = "";
+
+    spinInProgress = true;
+    spinHaptic(false);
     button.disabled = true;
-    button.textContent = "ПОКУПАЕМ…";
+    button.textContent = "ПОКУПАЕМ И КРУТИМ…";
+    if ($("hint")) $("hint").textContent = "🎰 Оплата прошла — барабаны вращаются...";
+    updateSpinAvailability();
+
     try {
         const result = await api("/api/shop/legendary-test-purchase", { method: "POST" });
-        currentCoins = Number(result.coins);
+        currentCoins = Number(result.coins ?? currentCoins);
         const coinsElement = $("coins");
         if (coinsElement) coinsElement.textContent = formatRubles(currentCoins);
-        await refresh();
-        alert(`Легендарный номер ${result.plate.number} добавлен в коллекцию за 1₽!`);
+
+        await animatePlate(result.plate.number, result.plate.rarity, chooseSpinMood());
+
+        const rarityText = rarityNames[result.plate.rarity] || result.plate.rarity.toUpperCase();
+        const tags = result.plate.tags || [];
+        if ($("rarity")) $("rarity").textContent = [rarityText, ...tags].join(" • ");
+        if ($("hint")) $("hint").textContent = tags.length
+            ? "✨ " + tags.join(" • ")
+            : "Легендарный номер добавлен в коллекцию!";
     } catch (error) {
-        alert(error.message);
+        if (String(error.message || "").toLowerCase().includes("коллекция заполнена")) {
+            showCollectionFullModal();
+        } else if ($("hint")) {
+            $("hint").textContent = error.message;
+        }
+    } finally {
+        spinInProgress = false;
+        updateSpinAvailability();
+        updateFreeSpinTimer();
         button.disabled = false;
         button.textContent = "КУПИТЬ ЗА 1₽";
+        refresh().catch(() => {});
     }
 }
 

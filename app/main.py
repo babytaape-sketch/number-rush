@@ -261,6 +261,19 @@ with db() as con:
         con.execute("ALTER TABLE auction_bids ADD COLUMN reserved INTEGER NOT NULL DEFAULT 1")
 
     con.execute("""CREATE TABLE IF NOT EXISTS app_migrations (migration_id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)""")
+    escrow_migration = "release_outbid_auction_escrow_v1"
+    if not con.execute("SELECT 1 FROM app_migrations WHERE migration_id=?", (escrow_migration,)).fetchone():
+        for auction in con.execute("SELECT id FROM listings WHERE listing_type='auction'").fetchall():
+            bids = con.execute(
+                "SELECT * FROM auction_bids WHERE listing_id=? AND is_active=1 ORDER BY max_bid DESC, created_at ASC, id ASC",
+                (auction["id"],)
+            ).fetchall()
+            leader_id = bids[0]["bidder_id"] if bids else None
+            for bid in bids:
+                if bid["bidder_id"] != leader_id and int(bid["reserved"]):
+                    con.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (bid["max_bid"], bid["bidder_id"]))
+                    con.execute("UPDATE auction_bids SET reserved=0 WHERE id=?", (bid["id"],))
+        con.execute("INSERT INTO app_migrations (migration_id, applied_at) VALUES (?, ?)", (escrow_migration, int(time.time())))
     inventory_migration = "backfill_inventory_slots_for_existing_collections_v1"
     if not con.execute("SELECT 1 FROM app_migrations WHERE migration_id=?", (inventory_migration,)).fetchone():
         con.execute("""UPDATE users SET inventory_slots=MIN(40, MAX(10, ((
@@ -2078,16 +2091,20 @@ def auction_min_step(price):
 
 
 def auction_current_price(start_price, bids):
-    # Proxy bidding: все максимальные ставки остаются активными и зарезервированными.
+    # A manual leader bids the entered amount; an auto-bid leader only pays
+    # the minimum needed to stay ahead of the runner-up.
     active = sorted(
         [dict(row) for row in bids if int(row["is_active"])],
         key=lambda item: (-int(item["max_bid"]), int(item["created_at"]), int(item["id"]))
     )
     if not active:
         return int(start_price), None
+    leader = active[0]
+    if not bool(leader["auto_bid"]):
+        return int(leader["max_bid"]), leader
     if len(active) == 1:
-        return int(start_price), active[0]
-    leader, runner_up = active[0], active[1]
+        return int(start_price), leader
+    runner_up = active[1]
     needed = int(runner_up["max_bid"]) + auction_min_step(int(runner_up["max_bid"]))
     return min(int(leader["max_bid"]), max(int(start_price), needed)), leader
 

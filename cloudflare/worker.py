@@ -336,6 +336,102 @@ async def list_plate(request: Request):
     return {"ok": True, "listing_type": listing_type}
 
 
+
+@app.post("/api/market/{listing_id}/bid")
+async def bid_on_auction(listing_id: int, request: Request):
+    user = await current_user(request)
+    uid = str(user["user_id"])
+    try:
+        payload = await request.json()
+        max_bid = int(payload.get("max_bid", 0))
+        auto_bid = bool(payload.get("auto_bid", True))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Некорректная ставка.")
+    if not 1 <= max_bid <= 10000000000:
+        raise HTTPException(400, "Ставка должна быть от 1 до 10 000 000 000 ₽.")
+    now = int(time.time())
+    database = db(request)
+    await settle_due_auctions(request, now)
+    listing = await database.prepare("SELECT * FROM listings WHERE id=? AND listing_type='auction'").bind(listing_id).first()
+    if not listing:
+        raise HTTPException(404, "Аукцион не найден или уже завершён.")
+    if str(listing["seller_id"]) == uid:
+        raise HTTPException(400, "Нельзя делать ставки на собственный номер.")
+    if listing.get("auction_ends_at") and int(listing["auction_ends_at"]) <= now:
+        raise HTTPException(400, "Время аукциона истекло.")
+    active_result = await database.prepare("SELECT * FROM auction_bids WHERE listing_id=? AND is_active=1").bind(listing_id).all()
+    active = [dict(x) for x in active_result.results]
+    existing = await database.prepare("SELECT * FROM auction_bids WHERE listing_id=? AND bidder_id=?").bind(listing_id,uid).first()
+    start_price = int(listing.get("auction_start_price") or listing["price"])
+    current_price, _ = auction_current_price(int(listing["price"]), active)
+    minimum = (int(listing["price"]) if listing.get("auction_started_at") else start_price) if not active else current_price + auction_min_step(current_price)
+    if existing and int(existing["is_active"]):
+        minimum = max(minimum, int(existing["max_bid"])+1)
+    if max_bid < minimum:
+        raise HTTPException(400, f"Минимальная ставка — {minimum:,} ₽.".replace(",", " "))
+    account = await database.prepare("SELECT coins,inventory_slots,legendary_spins_pending FROM users WHERE user_id=?").bind(uid).first()
+    if not account:
+        raise HTTPException(404, "Игрок не найден.")
+    reservations = await database.prepare("""SELECT COUNT(*) AS n FROM auction_bids b JOIN listings l ON l.id=b.listing_id
+        WHERE b.bidder_id=? AND b.is_active=1 AND b.reserved=1 AND l.listing_type='auction'""").bind(uid).first()
+    old_reserved = int(existing["max_bid"]) if existing and int(existing["is_active"]) and int(existing["reserved"]) else 0
+    reserved_elsewhere = int(reservations["n"])-(1 if old_reserved else 0)
+    owned = await database.prepare("SELECT COUNT(*) AS n FROM plates WHERE owner_id=?").bind(uid).first()
+    if int(owned["n"])+int(account.get("legendary_spins_pending") or 0)+reserved_elsewhere >= int(account.get("inventory_slots") or DEFAULT_COLLECTION_SLOTS):
+        raise HTTPException(400, "Не хватает свободного места в коллекции для участия в аукционе.")
+    delta=max_bid-old_reserved
+    if delta>int(account.get("coins") or 0):
+        raise HTTPException(400, "Недостаточно рублей для резервирования этой ставки.")
+    proposed=[b for b in active if not (existing and int(b["id"])==int(existing["id"]))]
+    if existing:
+        proposed_id=int(existing["id"])
+    else:
+        mx=await database.prepare("SELECT COALESCE(MAX(id),0)+1 AS next_id FROM auction_bids").first()
+        proposed_id=int(mx["next_id"])
+    proposed.append({"id":proposed_id,"bidder_id":uid,"max_bid":max_bid,
+        "created_at":now,"is_active":1,"auto_bid":int(auto_bid),"reserved":1})
+    predicted_price,leader=auction_current_price(int(listing["price"]),proposed)
+    losers=[b for b in proposed if leader and int(b["id"])!=int(leader["id"])]
+    parts=[]; binds=[]
+    for b in active:
+        parts.append("(b.id=? AND b.max_bid=? AND b.created_at=? AND b.reserved=? AND b.auto_bid=?)")
+        binds.extend([b["id"],b["max_bid"],b["created_at"],b["reserved"],b["auto_bid"]])
+    snapshot=" OR ".join(parts) if parts else "0"
+    guard=database.prepare(f"""UPDATE listings SET price=price WHERE id=? AND listing_type='auction' AND price=?
+        AND COALESCE(auction_ends_at,0)=? AND COALESCE(auction_started_at,0)=? AND COALESCE(auction_expires_at,0)=?
+        AND (SELECT COUNT(*) FROM auction_bids WHERE listing_id=? AND is_active=1)=?
+        AND NOT EXISTS(SELECT 1 FROM auction_bids b WHERE b.listing_id=? AND b.is_active=1 AND NOT ({snapshot}))""").bind(
+        listing_id,listing["price"],int(listing.get("auction_ends_at") or 0),int(listing.get("auction_started_at") or 0),
+        int(listing.get("auction_expires_at") or 0),listing_id,len(active),listing_id,*binds)
+    statements=[guard,
+        database.prepare("UPDATE users SET coins=coins-? WHERE user_id=? AND coins>=? AND changes()=1").bind(delta,uid,delta),
+        database.prepare("""INSERT INTO auction_bids(listing_id,bidder_id,max_bid,created_at,is_active,auto_bid,reserved)
+            SELECT ?,?,?,?,?,?,1 WHERE changes()=1
+            ON CONFLICT(listing_id,bidder_id) DO UPDATE SET max_bid=excluded.max_bid,created_at=excluded.created_at,
+            is_active=1,auto_bid=excluded.auto_bid,reserved=1""").bind(listing_id,uid,max_bid,now,1,int(auto_bid))]
+    for b in losers:
+        if int(b.get("reserved") or 0):
+            statements.append(database.prepare("UPDATE users SET coins=coins+? WHERE user_id=? AND changes()=1").bind(int(b["max_bid"]),b["bidder_id"]))
+            statements.append(database.prepare("UPDATE auction_bids SET is_active=0,reserved=0 WHERE listing_id=? AND bidder_id=? AND is_active=1 AND changes()=1").bind(listing_id,b["bidder_id"]))
+        else:
+            statements.append(database.prepare("UPDATE auction_bids SET is_active=0,reserved=0 WHERE listing_id=? AND bidder_id=? AND is_active=1 AND changes()=1").bind(listing_id,b["bidder_id"]))
+    left=MARKET_AUCTION_SECONDS if not listing.get("auction_started_at") else max(0,int(listing.get("auction_ends_at") or 0)-now)
+    end=now+MARKET_AUCTION_SECONDS if not listing.get("auction_started_at") else (now+MARKET_AUCTION_EXTENSION_SECONDS if left<MARKET_AUCTION_EXTENSION_SECONDS else int(listing["auction_ends_at"]))
+    statements.extend([
+        database.prepare("UPDATE listings SET price=?,auction_started_at=COALESCE(auction_started_at,?),auction_ends_at=? WHERE id=? AND changes()=1").bind(predicted_price,now,end,listing_id),
+        database.prepare("""INSERT INTO auction_bid_history(listing_id,bidder_id,amount,is_auto,created_at)
+            SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM listings WHERE id=? AND price=?)""").bind(listing_id,uid,predicted_price,int(auto_bid),now,listing_id,predicted_price)
+    ])
+    results=await database.batch(statements)
+    if int((results[0].meta or {}).get("changes",0))!=1:
+        raise HTTPException(409,"Аукцион уже изменился. Обнови страницу и повтори ставку.")
+    if int((results[1].meta or {}).get("changes",0))!=1 or int((results[2].meta or {}).get("changes",0))!=1:
+        raise HTTPException(409,"Не удалось зарезервировать или сохранить ставку. Обнови страницу.")
+    seconds_left=MARKET_AUCTION_SECONDS if not listing.get("auction_started_at") else (MARKET_AUCTION_EXTENSION_SECONDS if left<MARKET_AUCTION_EXTENSION_SECONDS else left)
+    return {"ok":True,"current_price":predicted_price,"minimum_next_bid":predicted_price+auction_min_step(predicted_price),
+        "seconds_left":seconds_left,"auto_bid":auto_bid}
+
+
 @app.post("/api/market/{listing_id}/buy")
 async def buy_listing(listing_id: int, request: Request):
     user = await current_user(request)

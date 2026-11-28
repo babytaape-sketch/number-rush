@@ -130,11 +130,36 @@ async def collection(request: Request):
         item["rarity_ru"] = RARITY_RU.get(item["rarity"], item["rarity"])
         item["tags"] = []
         item["analysis"] = None
-        item["market_value"] = 0
-        item["quick_sell_price"] = 0
+        item["market_value"] = int(plate_value(item["number"], item["rarity"]))
+        item["quick_sell_price"] = max(5, int(item["market_value"] * 0.70))
         result.append(item)
     return result
 
+
+
+@app.post("/api/plates/{plate_id}/quick-sell")
+async def quick_sell_plate(plate_id: int, request: Request):
+    user = await current_user(request)
+    database = db(request)
+    uid = user["user_id"]
+    plate = await database.prepare("SELECT id, number, rarity FROM plates WHERE id=? AND owner_id=?").bind(plate_id, uid).first()
+    if not plate:
+        raise HTTPException(404, "Номер не найден в коллекции")
+    listing = await database.prepare("SELECT 1 AS found FROM listings WHERE plate_id=? LIMIT 1").bind(plate_id).first()
+    if listing:
+        raise HTTPException(409, "Сначала снимите номер с рынка")
+    price = max(5, int(plate_value(plate["number"], plate["rarity"]) * 0.70))
+    now = int(time.time())
+    deleted = await database.prepare("DELETE FROM plates WHERE id=? AND owner_id=? AND NOT EXISTS (SELECT 1 FROM listings WHERE plate_id=?)").bind(plate_id, uid, plate_id).run()
+    if int((deleted.meta or {}).get("changes", 0)) != 1:
+        raise HTTPException(409, "Номер уже изменился или выставлен на рынок")
+    await database.prepare("UPDATE users SET coins=coins+?, xp=COALESCE(xp,0)+15 WHERE user_id=?").bind(price, uid).run()
+    await database.prepare("""INSERT INTO market_transactions (plate_id,buyer_id,seller_id,price,created_at)
+        VALUES (?, 'INSTANT_SALE', ?, ?, ?)""").bind(plate_id, uid, price, now).run()
+    await database.prepare("""INSERT INTO daily_task_progress(user_id,task_date,task_key,progress,claimed)
+        VALUES(?,?, 'sell_1',1,0) ON CONFLICT(user_id,task_date,task_key)
+        DO UPDATE SET progress=MIN(1,progress+1) WHERE claimed=0""").bind(uid, daily_task_date(now)).run()
+    return {"ok": True, "success": True, "coins_added": price, "coins": int(user.get("coins",0))+price}
 
 @app.get("/api/leaderboard")
 async def leaderboard(request: Request):

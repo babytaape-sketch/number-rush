@@ -2579,6 +2579,7 @@ def telegram_polling():
 
 @app.on_event("startup")
 def start_telegram_bot():
+    threading.Thread(target=auction_settlement_loop, daemon=True).start()
     if not BOT_TOKEN or DEV_MODE:
         print("Telegram bot is disabled")
         return

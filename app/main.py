@@ -177,6 +177,9 @@ with db() as con:
     if "bonus_spins_pending" not in columns:
         con.execute("ALTER TABLE users ADD COLUMN bonus_spins_pending INTEGER NOT NULL DEFAULT 0")
 
+    if "legendary_spins_pending" not in columns:
+        con.execute("ALTER TABLE users ADD COLUMN legendary_spins_pending INTEGER NOT NULL DEFAULT 0")
+
     if "rare_plates" not in columns:
         con.execute(
             "ALTER TABLE users ADD COLUMN rare_plates "
@@ -310,36 +313,21 @@ LEGENDARY_TEST_PRICE = 1  # Временная тестовая цена в иг
 def purchase_legendary_test(authorization: str | None = Header(default=None)):
     user = current_user(authorization)
     uid = user["user_id"]
-    now = int(time.time())
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
-        row = con.execute("SELECT coins FROM users WHERE user_id=?", (uid,)).fetchone()
+        row = con.execute("SELECT coins, legendary_spins_pending FROM users WHERE user_id=?", (uid,)).fetchone()
         count = con.execute("SELECT COUNT(*) FROM plates WHERE owner_id=?", (uid,)).fetchone()[0]
-        if count >= MAX_COLLECTION_SIZE:
+        if count + int(row["legendary_spins_pending"] or 0) >= MAX_COLLECTION_SIZE:
             con.rollback()
-            raise HTTPException(400, "Коллекция заполнена: сначала освободи место для нового номера.")
+            raise HTTPException(400, "Коллекция заполнена или все свободные места уже заняты ожидающими спинами.")
         if int(row["coins"] or 0) < LEGENDARY_TEST_PRICE:
             con.rollback()
             raise HTTPException(400, "Недостаточно игровых рублей. Нужно 1₽.")
-        plate = generate_plate_details(forced_rarity="Legendary")
-        con.execute("UPDATE users SET coins=coins-?, rare_plates=rare_plates+1, xp=xp+30 WHERE user_id=?",
-                    (LEGENDARY_TEST_PRICE, uid))
-        cur = con.execute(
-            "INSERT INTO plates(owner_id, number, rarity, created_at) VALUES (?, ?, ?, ?)",
-            (uid, plate["number"], plate["rarity"], now)
-        )
+        con.execute("UPDATE users SET coins=coins-?, legendary_spins_pending=legendary_spins_pending+1 WHERE user_id=?", (LEGENDARY_TEST_PRICE, uid))
         balance = int(row["coins"]) - LEGENDARY_TEST_PRICE
+        pending = int(row["legendary_spins_pending"] or 0) + 1
         con.commit()
-    return {
-        "success": True, "coins": balance, "price": LEGENDARY_TEST_PRICE,
-        "plate": {
-            "id": cur.lastrowid, "number": plate["number"], "rarity": plate["rarity"],
-            "rarity_ru": RARITY_NAMES[plate["rarity"]], "tags": plate["tags"],
-            "points": plate["points"], "region": plate["region"],
-            "region_name": plate["region_name"],
-            "quick_sell_price": calculate_quick_sell_price(plate["number"], plate["rarity"])
-        }
-    }
+    return {"success": True, "coins": balance, "price": LEGENDARY_TEST_PRICE, "legendary_spins_pending": pending, "message": "Легендарный спин готов. Нажми «Генерировать», чтобы запустить барабаны."}
 
 
 @app.get("/api/shop")
@@ -1540,7 +1528,7 @@ def me(authorization: str | None = Header(default=None)):
             "SELECT COUNT(*) n FROM market_transactions WHERE buyer_id=?", (uid,)
         ).fetchone()["n"]
         row = con.execute(
-            "SELECT last_free_spin_at, total_spins, bonus_spin_progress, bonus_spins_pending, xp, next_region_code FROM users WHERE user_id=?", (uid,)
+            "SELECT last_free_spin_at, total_spins, bonus_spin_progress, bonus_spins_pending, legendary_spins_pending, xp, next_region_code FROM users WHERE user_id=?", (uid,)
         ).fetchone()
 
     level_info = player_level_info(row["xp"])
@@ -1556,6 +1544,7 @@ def me(authorization: str | None = Header(default=None)):
         "free_spin_seconds": seconds_left,
         "bonus_spin_progress": int(row["bonus_spin_progress"]),
         "bonus_spins_pending": int(row["bonus_spins_pending"]),
+        "legendary_spins_pending": int(row["legendary_spins_pending"] or 0),
         "next_region_code": row["next_region_code"],
         "rescue_fund_seconds": max(0, 180 - (now - int(user["rescue_fund_last_claim_at"] or 0)))
     }
@@ -1743,7 +1732,7 @@ def spin(free: bool = False, bonus: bool = False, authorization: str | None = He
 
         row = con.execute(
             """
-            SELECT coins, spins, last_free_spin_at, bonus_spins_pending, next_region_code
+            SELECT coins, spins, last_free_spin_at, bonus_spins_pending, legendary_spins_pending, next_region_code
             FROM users WHERE user_id=?
             """,
             (uid,)
@@ -1768,8 +1757,13 @@ def spin(free: bool = False, bonus: bool = False, authorization: str | None = He
         used_free_spin = False
         used_bonus_spin = False
         used_paid_spin = False
+        used_legendary_spin = False
 
-        if bonus:
+        if row["legendary_spins_pending"] > 0:
+            used_legendary_spin = True
+            con.execute("UPDATE users SET legendary_spins_pending=legendary_spins_pending-1 WHERE user_id=?", (uid,))
+
+        elif bonus:
             if row["bonus_spins_pending"] <= 0:
                 con.rollback()
                 raise HTTPException(400, "Бонусный спин пока недоступен.")
@@ -1810,7 +1804,7 @@ def spin(free: bool = False, bonus: bool = False, authorization: str | None = He
             )
 
         selected_region_code = row["next_region_code"]
-        plate_data = generate_plate_details(forced_region_code=selected_region_code)
+        plate_data = generate_plate_details(forced_rarity="Legendary" if used_legendary_spin else None, forced_region_code=selected_region_code)
 
         number = plate_data["number"]
         rarity = plate_data["rarity"]
@@ -1851,7 +1845,7 @@ def spin(free: bool = False, bonus: bool = False, authorization: str | None = He
 
         updated = con.execute(
             """
-            SELECT coins, spins, last_free_spin_at, bonus_spin_progress, bonus_spins_pending
+            SELECT coins, spins, last_free_spin_at, bonus_spin_progress, bonus_spins_pending, legendary_spins_pending
             FROM users WHERE user_id=?
             """,
             (uid,)
@@ -1884,6 +1878,8 @@ def spin(free: bool = False, bonus: bool = False, authorization: str | None = He
         "bonus_spin_progress": int(updated["bonus_spin_progress"]),
         "bonus_spins_pending": int(updated["bonus_spins_pending"]),
         "used_paid_spin": used_paid_spin,
+        "used_legendary_spin": used_legendary_spin,
+        "legendary_spins_pending": int(updated["legendary_spins_pending"] or 0),
         "used_region_choice": bool(selected_region_code),
         "free_spin_available": seconds_left == 0,
         "free_spin_seconds": seconds_left,

@@ -4239,15 +4239,11 @@ header { margin-bottom: 8px; }
 
 /* Массовый выбор номеров в коллекции */
 #collection .collection-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
-.collection-selection-controls{display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0}
+.collection-selection-controls{display:flex;align-items:center;justify-content:flex-start;gap:5px;min-width:0;flex:0 0 auto}
 .collection-select-toggle.is-open{border-color:#d7ad54;color:#ffe0a0;background:linear-gradient(180deg,#49391d,#302512)}
 .collection-bulk-sell{border-color:#b58a3d;color:#ffe0a0;background:linear-gradient(180deg,#49391d,#302512)}
 .collection-bulk-sell[hidden]{display:none!important}
 .collection-item.collection-selectable{position:relative;cursor:pointer}
 .collection-item.is-selected{border-color:#e5b84f!important;box-shadow:0 0 0 2px rgba(229,184,79,.24),0 0 16px rgba(229,184,79,.12)}
-.collection-select-check{position:absolute;top:9px;right:9px;z-index:2;display:grid;place-items:center;width:25px;height:25px;cursor:pointer}
-.collection-select-check input{position:absolute;opacity:0;width:1px;height:1px}
-.collection-select-check span{width:21px;height:21px;border:2px solid #8296b5;border-radius:6px;background:#101d31;box-shadow:0 2px 8px #0008}
-.collection-select-check input:checked+span{border-color:#f1c45d;background:#e4b54d}
-.collection-select-check input:checked+span:after{content:"✓";display:block;color:#182033;font-size:15px;font-weight:1000;text-align:center;line-height:17px}
-@media(max-width:380px){#collection .collection-toolbar{gap:5px}.collection-selection-controls{gap:4px}.collection-selection-controls .collection-filter-toggle{padding:7px 7px;font-size:9px}}
+
+@media(max-width:380px){#collection .collection-toolbar{justify-content:flex-start;gap:5px}.collection-selection-controls{gap:4px}.collection-selection-controls .collection-filter-toggle{padding:7px 7px;font-size:9px}}

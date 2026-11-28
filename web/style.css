@@ -4168,3 +4168,11 @@ header { margin-bottom: 8px; }
 @keyframes legendary-button-glow { 0%,100% { box-shadow:0 0 0 3px rgba(255,190,69,.13),0 10px 28px rgba(255,165,48,.22),inset 0 2px 0 rgba(255,255,255,.7); } 50% { box-shadow:0 0 0 5px rgba(255,210,110,.18),0 12px 40px rgba(255,165,48,.4),inset 0 2px 0 rgba(255,255,255,.85); } }
 @keyframes legendary-button-shine { 0%,18% { left:-35%; } 55%,100% { left:125%; } }
 @media (prefers-reduced-motion:reduce) { #spin.is-legendary-ready,#spin.is-legendary-ready::before { animation:none; } }
+
+
+/* Inventory capacity upgrade card */
+.inventory-slots-card { margin-bottom: 12px; }
+.inventory-slots-progress { grid-column: 1 / -1; height: 7px; overflow: hidden; border-radius: 99px; background: rgba(255,255,255,.09); }
+.inventory-slots-progress span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #d7b76e, #f8df9b); box-shadow: 0 0 12px rgba(215,183,110,.35); }
+.inventory-slots-card .shop-region-price { font-size: 16px; }
+.inventory-slots-card .shop-region-buy:disabled { opacity: .55; cursor: not-allowed; filter: grayscale(.25); }

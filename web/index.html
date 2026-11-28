@@ -60,10 +60,14 @@
         <span id="collection-count" class="collection-count">0 номеров</span>
       </div>
       <div class="market-tools collection-tools">
-        <div class="collection-filter-heading">
+        <div class="collection-filter-heading collection-toolbar">
           <button type="button" id="collection-filter-toggle" class="collection-filter-toggle" aria-expanded="false" aria-controls="collection-filter-panel">
             <span>☷</span> Фильтры <i id="collection-filter-indicator" hidden></i>
           </button>
+          <div class="collection-selection-controls">
+            <button type="button" id="collection-select-toggle" class="collection-filter-toggle collection-select-toggle" aria-pressed="false">ВЫБРАТЬ</button>
+            <button type="button" id="collection-bulk-sell" class="collection-filter-toggle collection-bulk-sell" hidden>ПРОДАТЬ (0)</button>
+          </div>
         </div>
         <div id="collection-filter-panel" class="collection-filter-panel" hidden>
           <input id="collection-search" class="market-search" type="search" placeholder="Поиск номера или особенности...">

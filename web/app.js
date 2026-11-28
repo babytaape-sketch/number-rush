@@ -1594,7 +1594,7 @@ async function runSpin(spinType = "paid") {
     if ($("hint")) $("hint").textContent = "🎰 Барабаны вращаются...";
 
     try {
-        const spinUrl = spinType === "daily" ? "/api/spin?free=true" : spinType === "bonus" ? "/api/spin?bonus=true" : "/api/spin";
+        const spinUrl = spinType === "legendary" ? "/api/spin?legendary=true" : spinType === "daily" ? "/api/spin?free=true" : spinType === "bonus" ? "/api/spin?bonus=true" : "/api/spin";
         const result = await api(spinUrl, {
             method: "POST"
         });
@@ -1635,7 +1635,7 @@ async function runSpin(spinType = "paid") {
     }
 }
 
-$("spin").addEventListener("click", () => runSpin(false));
+$("spin").addEventListener("click", () => runSpin(legendarySpinsPending > 0 ? "legendary" : false));
 $("free-spin-button").addEventListener("click", () => {
     if (bonusSpinsPending > 0) runSpin("bonus");
     else if (freeSpinSeconds <= 0) runSpin("daily");

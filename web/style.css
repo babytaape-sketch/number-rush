@@ -4154,3 +4154,17 @@ header { margin-bottom: 8px; }
  .leaderboard-section .leaderboard-avatar { width:22px; height:22px; flex-basis:22px; }
  .public-player-avatar { width:58px; height:58px; flex-basis:58px; }
 }
+
+
+/* Особое оформление основной кнопки, когда куплен легендарный спин */
+#spin.is-legendary-ready { position:relative; display:flex; align-items:center; justify-content:center; gap:14px; min-height:78px; overflow:hidden; border:1px solid rgba(255,226,151,.95); color:#271407; background:radial-gradient(ellipse at 15% 0%,rgba(255,255,255,.75),transparent 38%),linear-gradient(115deg,#fff1b8 0%,#ffc94f 28%,#ff9e2f 62%,#ffe08a 100%); box-shadow:0 0 0 3px rgba(255,190,69,.13),0 10px 34px rgba(255,165,48,.28),inset 0 2px 0 rgba(255,255,255,.7),inset 0 -3px 0 rgba(125,57,9,.16); text-shadow:0 1px rgba(255,255,255,.35); animation:legendary-button-glow 2s ease-in-out infinite; }
+#spin.is-legendary-ready::before { content:""; position:absolute; inset:-60% auto -60% -35%; width:25%; transform:rotate(22deg); background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent); animation:legendary-button-shine 3.2s ease-in-out infinite; pointer-events:none; }
+#spin.is-legendary-ready .legendary-spin-spark { font-size:30px; color:#fff9dc; text-shadow:0 2px 9px rgba(130,65,0,.65); }
+#spin.is-legendary-ready .legendary-spin-copy { display:grid; gap:4px; text-align:left; }
+#spin.is-legendary-ready .legendary-spin-copy b { font-size:clamp(16px,2vw,22px); font-weight:1000; letter-spacing:1px; }
+#spin.is-legendary-ready .legendary-spin-copy small { font-size:10px; font-weight:900; letter-spacing:1.15px; opacity:.78; }
+#spin.is-legendary-ready .legendary-spin-arrow { margin-left:auto; font-size:25px; }
+#spin.is-legendary-ready:disabled { opacity:.72; filter:saturate(.8); }
+@keyframes legendary-button-glow { 0%,100% { box-shadow:0 0 0 3px rgba(255,190,69,.13),0 10px 28px rgba(255,165,48,.22),inset 0 2px 0 rgba(255,255,255,.7); } 50% { box-shadow:0 0 0 5px rgba(255,210,110,.18),0 12px 40px rgba(255,165,48,.4),inset 0 2px 0 rgba(255,255,255,.85); } }
+@keyframes legendary-button-shine { 0%,18% { left:-35%; } 55%,100% { left:125%; } }
+@media (prefers-reduced-motion:reduce) { #spin.is-legendary-ready,#spin.is-legendary-ready::before { animation:none; } }

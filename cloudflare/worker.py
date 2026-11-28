@@ -161,6 +161,82 @@ async def quick_sell_plate(plate_id: int, request: Request):
         DO UPDATE SET progress=MIN(1,progress+1) WHERE claimed=0""").bind(uid, daily_task_date(now)).run()
     return {"ok": True, "success": True, "coins_added": price, "coins": int(user.get("coins",0))+price}
 
+@app.get("/api/market")
+async def market(request: Request):
+    user = await current_user(request)
+    rows = await db(request).prepare("""SELECT l.id, l.plate_id, l.seller_id, l.price, l.created_at,
+        l.listing_type, p.number, p.rarity
+        FROM listings l JOIN plates p ON p.id=l.plate_id
+        ORDER BY l.id DESC""").all()
+    result = []
+    for row in rows.results:
+        item = dict(row)
+        item["listing_id"] = item["id"]
+        item["is_mine"] = item["seller_id"] == user["user_id"]
+        item["rarity_ru"] = RARITY_RU.get(item["rarity"], item["rarity"])
+        item["market_value"] = int(plate_value(item["number"], item["rarity"]))
+        item["tags"] = []
+        item["analysis"] = None
+        item["bid_count"] = 0
+        item["bid_history"] = []
+        item["current_price"] = int(item["price"])
+        item["starting_price"] = int(item["price"])
+        item["auction_started"] = False
+        item["auction_seconds_left"] = 0
+        item["my_is_leading"] = False
+        item["my_max_bid"] = None
+        item["my_auto_bid"] = False
+        result.append(item)
+    return result
+
+
+@app.post("/api/market/list")
+async def list_plate(request: Request):
+    user = await current_user(request)
+    try:
+        payload = await request.json()
+        plate_id = int(payload.get("plate_id", 0))
+        price = int(payload.get("price", 0))
+        listing_type = str(payload.get("listing_type", "fixed"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Некорректные данные объявления.")
+    if price < 1 or price > 10000000:
+        raise HTTPException(400, "Цена должна быть от 1 до 10 000 000 ₽.")
+    if listing_type != "fixed":
+        raise HTTPException(400, "Аукционы временно недоступны на Cloudflare до переноса механики ставок.")
+    database = db(request)
+    plate = await database.prepare("SELECT id FROM plates WHERE id=? AND owner_id=?").bind(plate_id, user["user_id"]).first()
+    if not plate:
+        raise HTTPException(404, "Номер не найден в коллекции.")
+    try:
+        await database.prepare("""INSERT INTO listings
+            (plate_id, seller_id, price, created_at, listing_type)
+            VALUES (?, ?, ?, ?, 'fixed')""").bind(plate_id, user["user_id"], price, int(time.time())).run()
+    except Exception as exc:
+        message = str(exc).lower()
+        if "unique" in message or "constraint" in message:
+            raise HTTPException(409, "Этот номер уже выставлен на рынок.")
+        raise
+    return {"ok": True, "listing_type": "fixed"}
+
+
+@app.post("/api/market/{listing_id}/cancel")
+async def cancel_listing(listing_id: int, request: Request):
+    user = await current_user(request)
+    database = db(request)
+    listing = await database.prepare("SELECT id, seller_id, listing_type FROM listings WHERE id=?").bind(listing_id).first()
+    if not listing:
+        raise HTTPException(404, "Объявление не найдено.")
+    if listing["seller_id"] != user["user_id"]:
+        raise HTTPException(403, "Можно снять только своё объявление.")
+    if listing["listing_type"] != "fixed":
+        raise HTTPException(409, "Управление аукционами пока не перенесено.")
+    deleted = await database.prepare("DELETE FROM listings WHERE id=? AND seller_id=? AND listing_type='fixed'").bind(listing_id, user["user_id"]).run()
+    if int((deleted.meta or {}).get("changes", 0)) != 1:
+        raise HTTPException(409, "Объявление уже изменилось.")
+    return {"ok": True}
+
+
 @app.get("/api/leaderboard")
 async def leaderboard(request: Request):
     user = await current_user(request)

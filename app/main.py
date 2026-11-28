@@ -987,6 +987,8 @@ SPECIAL_SERIES = {
     "ООО": ["77"],
     "МММ": ["50", "90"],
     "ССС": ["77", "97", "99"],
+    # МУР — Московский уголовный розыск; только московские коды региона.
+    "МУР": ["77", "97", "99", "177", "197", "199", "777", "797", "799", "977", "997"],
 }
 
 GOLD_SERIES = [
@@ -1060,7 +1062,7 @@ def random_letters(ordinary=False):
 def random_pretty_letters():
     # Чаще выдаём запоминающиеся буквенные сочетания, не меняя редкость номера.
     if random.random() < 0.35:
-        return random.choice(WORD_SERIES)
+        return random.choice([series for series in WORD_SERIES if series != "МУР"])
     return random_letters(ordinary=True)
 
 
@@ -1090,7 +1092,7 @@ def has_rare_letter_feature(letters):
 def random_rare_letters():
     # В редких номерах чаще показываем красивые словесные серии и зеркальные буквы.
     if random.random() < 0.5:
-        return random.choice(WORD_SERIES)
+        return random.choice([series for series in WORD_SERIES if series != "МУР"])
     while True:
         letters = random_letters(ordinary=True)
         if letters[0] == letters[2]:
@@ -1310,6 +1312,8 @@ def get_plate_tags(letters, digits, region_code=None):
         tags.append("Тройные буквы")
     if letters in WORD_SERIES and not any("Буквенное сочетание:" in tag for tag in tags):
         tags.append("Словесная серия")
+    if letters == "МУР":
+        tags.append("МУР — Московский уголовный розыск")
 
     # Preserve order while removing duplicate labels.
     return list(dict.fromkeys(tags))

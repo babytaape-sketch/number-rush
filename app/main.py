@@ -1722,7 +1722,7 @@ def get_public_player(player_id: str, authorization: str | None = Header(default
 # =========================================================
 
 @app.post("/api/spin")
-def spin(free: bool = False, bonus: bool = False, authorization: str | None = Header(default=None)):
+def spin(free: bool = False, bonus: bool = False, legendary: bool = False, authorization: str | None = Header(default=None)):
     user = current_user(authorization)
     uid = user["user_id"]
     now = int(time.time())
@@ -1759,7 +1759,10 @@ def spin(free: bool = False, bonus: bool = False, authorization: str | None = He
         used_paid_spin = False
         used_legendary_spin = False
 
-        if row["legendary_spins_pending"] > 0:
+        if legendary:
+            if row["legendary_spins_pending"] <= 0:
+                con.rollback()
+                raise HTTPException(400, "У тебя нет купленного легендарного спина.")
             used_legendary_spin = True
             con.execute("UPDATE users SET legendary_spins_pending=legendary_spins_pending-1 WHERE user_id=?", (uid,))
 

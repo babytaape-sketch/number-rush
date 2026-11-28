@@ -35,3 +35,6 @@ Then request `http://localhost:8787/health`. Without a D1 binding, the endpoint 
 - Never point this staging Worker at the production bot token.
 - Keep Render live until the replacement passes API, auction, payment, notification, and persistence tests.
 - Cloudflare Free plan limits apply; exceeding daily limits can cause requests/queries to fail until reset.
+
+
+Staging branch trigger: 2026-11-28. This commit is only to trigger a fresh Cloudflare build from `cloudflare-migration`; it does not change production behavior.

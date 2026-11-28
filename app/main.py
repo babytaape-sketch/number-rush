@@ -2115,15 +2115,21 @@ def settle_due_market_listings(con, now=None):
             "SELECT * FROM auction_bids WHERE listing_id=?",
             (listing["id"],)
         ).fetchall()
-        if not bids:
-            expires_at = int(listing["auction_expires_at"] or (listing["created_at"] + MARKET_AUCTION_WAIT_SECONDS))
-            if expires_at <= now:
+        active_bids = [bid for bid in bids if int(bid["is_active"])]
+        if not active_bids:
+            expires_at = (
+                int(listing["auction_ends_at"] or 0)
+                if listing["auction_started_at"]
+                else int(listing["auction_expires_at"] or (listing["created_at"] + MARKET_AUCTION_WAIT_SECONDS))
+            )
+            if expires_at and expires_at <= now:
                 con.execute("DELETE FROM listings WHERE id=?", (listing["id"],))
             continue
         if not listing["auction_ends_at"] or int(listing["auction_ends_at"]) > now:
             continue
 
-        final_price, winner = auction_current_price(int(listing["price"]), bids)
+        start_price = int(listing["auction_start_price"] or listing["price"])
+        final_price, winner = auction_current_price(start_price, active_bids)
         if not winner:
             continue
         # Возвращаем оставшиеся резервы; победитель платит только итоговую цену.
@@ -2303,7 +2309,7 @@ def bid_on_auction(listing_id: int, payload: AuctionBidRequest, authorization: s
 
         collection_size = con.execute("SELECT COUNT(*) FROM plates WHERE owner_id=?", (uid,)).fetchone()[0]
         capacity = con.execute("SELECT inventory_slots, legendary_spins_pending FROM users WHERE user_id=?", (uid,)).fetchone()
-        own_reserved_slot = bool(existing and int(existing["is_active"]))
+        own_reserved_slot = bool(existing and int(existing["is_active"]) and int(existing["reserved"]))
         reservations_excluding_this = reserved_auction_slots(con, uid) - (1 if own_reserved_slot else 0)
         if collection_size + int(capacity["legendary_spins_pending"] or 0) + reservations_excluding_this >= int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
             con.rollback()

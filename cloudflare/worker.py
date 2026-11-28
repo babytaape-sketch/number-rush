@@ -220,6 +220,75 @@ async def list_plate(request: Request):
     return {"ok": True, "listing_type": "fixed"}
 
 
+@app.post("/api/market/{listing_id}/buy")
+async def buy_listing(listing_id: int, request: Request):
+    user = await current_user(request)
+    uid = user["user_id"]
+    database = db(request)
+    listing = await database.prepare("""SELECT l.id, l.plate_id, l.seller_id, l.price, l.listing_type,
+        p.number, p.rarity
+        FROM listings l JOIN plates p ON p.id=l.plate_id WHERE l.id=?""").bind(listing_id).first()
+    if not listing:
+        raise HTTPException(404, "Предложение не найдено.")
+    if listing["listing_type"] != "fixed":
+        raise HTTPException(400, "Этот номер продаётся через аукцион — сделай ставку.")
+    if listing["seller_id"] == uid:
+        raise HTTPException(400, "Нельзя купить собственное объявление.")
+    price = int(listing["price"])
+    seller_id = listing["seller_id"]
+    plate_id = int(listing["plate_id"])
+    now = int(time.time())
+    payout = int(price * 0.95)
+    task_date = daily_task_date(now)
+
+    # D1 batch executes these statements as one transaction. Each step is guarded
+    # by changes() from the previous statement, so a failed debit cannot pay a seller.
+    statements = [
+        database.prepare("""UPDATE users SET coins=coins-?, xp=COALESCE(xp,0)+5
+            WHERE user_id=? AND coins>=?
+            AND EXISTS (SELECT 1 FROM listings WHERE id=? AND listing_type='fixed' AND seller_id=?)
+            AND (SELECT COUNT(*) FROM plates WHERE owner_id=?)
+                + COALESCE((SELECT legendary_spins_pending FROM users WHERE user_id=?),0)
+                + (SELECT COUNT(DISTINCT listing_id) FROM auction_bids
+                   WHERE bidder_id=? AND is_active=1 AND reserved=1)
+                < COALESCE((SELECT inventory_slots FROM users WHERE user_id=?),?)
+            """).bind(price, uid, price, listing_id, seller_id, uid, uid, uid, uid, DEFAULT_COLLECTION_SLOTS),
+        database.prepare("""UPDATE users SET coins=coins+?, xp=COALESCE(xp,0)+15
+            WHERE user_id=? AND changes()=1
+            AND EXISTS (SELECT 1 FROM listings WHERE id=? AND listing_type='fixed')""").bind(payout, seller_id, listing_id),
+        database.prepare("""UPDATE plates SET owner_id=? WHERE id=? AND owner_id=?
+            AND changes()=1 AND EXISTS (SELECT 1 FROM listings WHERE id=? AND listing_type='fixed')""").bind(uid, plate_id, seller_id, listing_id),
+        database.prepare("""INSERT INTO market_transactions (plate_id,buyer_id,seller_id,price,created_at)
+            SELECT ?,?,?,?,? WHERE changes()=1""").bind(plate_id, uid, seller_id, price, now),
+        database.prepare("""INSERT INTO daily_task_progress(user_id,task_date,task_key,progress,claimed)
+            SELECT ?,?,'sell_1',1,0 WHERE changes()=1
+            ON CONFLICT(user_id,task_date,task_key)
+            DO UPDATE SET progress=MIN(1,progress+1) WHERE claimed=0""").bind(seller_id, task_date),
+        database.prepare("""INSERT INTO market_notifications(user_id,message,created_at)
+            SELECT ?, '🛍️ Вы купили номер ' || ? || ' на рынке NUMBER RUSH за ' || ? || ' ₽. Номер уже находится в вашей коллекции.', ?
+            WHERE changes()=1""").bind(uid, listing["number"], str(price), now),
+        database.prepare("""INSERT INTO market_notifications(user_id,message,created_at)
+            SELECT ?, '💰 Ваш номер ' || ? || ' продан за ' || ? || ' ₽. На баланс начислено: ' || ? || ' ₽ (комиссия рынка 5%).', ?
+            WHERE changes()=1""").bind(seller_id, listing["number"], str(price), str(payout), now),
+        database.prepare("""DELETE FROM listings WHERE id=? AND listing_type='fixed'
+            AND changes()=1""").bind(listing_id)
+    ]
+    try:
+        results = await database.batch(statements)
+    except Exception as exc:
+        raise HTTPException(409, "Не удалось завершить сделку. Средства и номер не должны были измениться.") from exc
+    first_changes = int(((results[0].meta or {}).get("changes", 0)) if results else 0)
+    if first_changes != 1:
+        fresh = await database.prepare("SELECT coins, inventory_slots FROM users WHERE user_id=?").bind(uid).first()
+        count = await database.prepare("SELECT COUNT(*) AS n FROM plates WHERE owner_id=?").bind(uid).first()
+        if int((fresh or {}).get("coins", 0)) < price:
+            raise HTTPException(400, "Недостаточно рублей.")
+        if int((count or {}).get("n", 0)) >= int((fresh or {}).get("inventory_slots") or DEFAULT_COLLECTION_SLOTS):
+            raise HTTPException(400, "Коллекция заполнена: освободи место или купи дополнительные слоты.")
+        raise HTTPException(409, "Объявление уже продано или изменилось. Обнови рынок.")
+    return {"ok": True}
+
+
 @app.post("/api/market/{listing_id}/cancel")
 async def cancel_listing(listing_id: int, request: Request):
     user = await current_user(request)

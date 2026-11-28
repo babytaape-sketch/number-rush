@@ -261,6 +261,13 @@ with db() as con:
     if "reserved" not in bid_columns:
         con.execute("ALTER TABLE auction_bids ADD COLUMN reserved INTEGER NOT NULL DEFAULT 1")
 
+    con.execute("""CREATE TABLE IF NOT EXISTS market_notifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id TEXT NOT NULL,
+        message TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        delivered_at INTEGER
+    )""")
     con.execute("""CREATE TABLE IF NOT EXISTS app_migrations (migration_id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)""")
     escrow_migration = "release_outbid_auction_escrow_v1"
     if not con.execute("SELECT 1 FROM app_migrations WHERE migration_id=?", (escrow_migration,)).fetchone():
@@ -2113,6 +2120,13 @@ def auction_current_price(current_price_floor, bids):
     return min(int(leader["max_bid"]), max(int(current_price_floor), needed)), leader
 
 
+def queue_market_notification(con, user_id, message, now=None):
+    con.execute(
+        "INSERT INTO market_notifications (user_id, message, created_at) VALUES (?, ?, ?)",
+        (str(user_id), message, int(now or time.time()))
+    )
+
+
 def settle_due_market_listings(con, now=None):
     now = int(now or time.time())
     rows = con.execute("SELECT * FROM listings WHERE listing_type='auction'").fetchall()
@@ -2158,6 +2172,20 @@ def settle_due_market_listings(con, now=None):
             (listing["plate_id"], winner["bidder_id"], listing["seller_id"], final_price, now)
         )
         update_daily_task(con, listing["seller_id"], "sell_1", now)
+        plate = con.execute("SELECT number FROM plates WHERE id=?", (listing["plate_id"],)).fetchone()
+        plate_number = plate["number"] if plate else "номерной знак"
+        price_text = f"{final_price:,}".replace(",", " ")
+        payout_text = f"{seller_payout:,}".replace(",", " ")
+        queue_market_notification(
+            con, winner["bidder_id"],
+            f"🏆 Вы выиграли аукцион NUMBER RUSH!\\nНомер: {plate_number}\\nИтоговая цена: {price_text} ₽.\\nНомер уже находится в вашей коллекции.",
+            now
+        )
+        queue_market_notification(
+            con, listing["seller_id"],
+            f"💰 Ваш номер {plate_number} продан на аукционе за {price_text} ₽.\\nНа баланс начислено: {payout_text} ₽ (комиссия рынка 5%).",
+            now
+        )
         con.execute("UPDATE auction_bids SET is_active=0 WHERE listing_id=?", (listing["id"],))
         con.execute("DELETE FROM listings WHERE id=?", (listing["id"],))
 
@@ -2431,6 +2459,20 @@ def buy_listing(listing_id: int, authorization: str | None = Header(default=None
         )
         con.execute("DELETE FROM listings WHERE id=?", (listing_id,))
         update_daily_task(con, listing["seller_id"], "sell_1", int(time.time()))
+        sold_number = sold_plate["number"]
+        sale_price_text = f"{int(listing['price']):,}".replace(",", " ")
+        payout_text = f"{seller_payout:,}".replace(",", " ")
+        notify_now = int(time.time())
+        queue_market_notification(
+            con, uid,
+            f"🛍️ Вы купили номер {sold_number} на рынке NUMBER RUSH за {sale_price_text} ₽.\\nНомер уже находится в вашей коллекции.",
+            notify_now
+        )
+        queue_market_notification(
+            con, listing["seller_id"],
+            f"💰 Ваш номер {sold_number} продан за {sale_price_text} ₽.\\nНа баланс начислено: {payout_text} ₽ (комиссия рынка 5%).",
+            notify_now
+        )
         con.commit()
     return {"ok": True}
 
@@ -2523,6 +2565,33 @@ def telegram_polling():
                         )
                     except Exception as exc:
                         print(f"Free spin notification error for {due['user_id']}: {exc}")
+                # Отправляем уведомления о покупках и завершённых аукционах.
+                pending_notifications = con.execute(
+                    """SELECT n.id, n.message, u.telegram_chat_id
+                    FROM market_notifications n
+                    JOIN users u ON u.user_id=n.user_id
+                    WHERE n.delivered_at IS NULL AND u.telegram_chat_id IS NOT NULL
+                    ORDER BY n.id LIMIT 30"""
+                ).fetchall()
+                for notification in pending_notifications:
+                    try:
+                        telegram_request("sendMessage", {
+                            "chat_id": notification["telegram_chat_id"],
+                            "text": notification["message"],
+                            "reply_markup": {
+                                "inline_keyboard": [[{
+                                    "text": "🎮 Открыть NUMBER RUSH",
+                                    "web_app": {"url": WEB_APP_URL}
+                                }]]
+                            }
+                        })
+                    except Exception as exc:
+                        print(f"Market notification error for queue item {notification['id']}: {exc}")
+                    finally:
+                        con.execute(
+                            "UPDATE market_notifications SET delivered_at=? WHERE id=?",
+                            (now, notification["id"])
+                        )
                 con.commit()
 
             for update in result.get("result", []):

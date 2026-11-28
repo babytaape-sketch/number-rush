@@ -2266,7 +2266,6 @@ def bid_on_auction(listing_id: int, payload: AuctionBidRequest, authorization: s
         active = con.execute(
             "SELECT * FROM auction_bids WHERE listing_id=? AND is_active=1", (listing_id,)
         ).fetchall()
-        current_price, _ = auction_current_price(listing["price"], active)
         start_price = int(listing["auction_start_price"] or listing["price"])
         current_price, current_leader = auction_current_price(start_price, active)
         existing = con.execute(

@@ -149,6 +149,545 @@ async def leaderboard(request: Request):
     return {"money": ranking("coins"), "spins": ranking("total_spins"), "xp": ranking("xp"), "best_plate": {"top": [], "my_rank": None}, "total_players": len(players)}
 
 
+
+# Game number-generation rules copied from the stable game implementation.
+import random
+RARITIES = [
+    ("Common", 72.5818181818, 100),
+    ("Uncommon", 15.1212121212, 250),
+    ("Rare", 9.0727272727, 600),
+    ("Epic", 3.0242424242, 1500),
+    ("Legendary", 0.2, 5000),
+]
+
+RARITY_NAMES = {
+    "Common": "Обычная",
+    "Uncommon": "Необычная",
+    "Rare": "Редкая",
+    "Epic": "Эпическая",
+    "Legendary": "Легендарная",
+}
+
+
+LETTERS = "АВЕКМНОРСТУХ"
+
+REGIONS = {
+    "Республика Адыгея": ["01", "101"],
+    "Башкортостан": ["02", "102", "702"],
+    "Республика Бурятия": ["03", "103"],
+    "Республика Алтай": ["04"],
+    "Республика Дагестан": ["05", "105"],
+    "Республика Ингушетия": ["06"],
+    "Кабардино-Балкарская Республика": ["07"],
+    "Республика Калмыкия": ["08"],
+    "Карачаево-Черкесская Республика": ["09", "109"],
+    "Карелия": ["10"],
+    "Республика Коми": ["11", "111"],
+    "Марий Эл": ["12"],
+    "Мордовия": ["13", "113"],
+    "Якутия": ["14"],
+    "Республика Северная Осетия — Алания": ["15"],
+    "Татарстан": ["16", "116", "716"],
+    "Республика Тыва": ["17"],
+    "Удмуртия": ["18", "118"],
+    "Республика Хакасия": ["19"],
+    "Чеченская Республика": ["20", "95"],
+    "Чувашия": ["21", "121"],
+    "Алтайский край": ["22", "122", "222"],
+    "Краснодарский край": ["23", "93", "123", "193", "323"],
+    "Красноярский край": ["24", "88", "124", "224"],
+    "Приморский край": ["25", "125", "725"],
+    "Ставропольский край": ["26", "126"],
+    "Хабаровский край": ["27", "127"],
+    "Амурская область": ["28"],
+    "Архангельская область": ["29"],
+    "Астраханская область": ["30", "130"],
+    "Белгородская область": ["31", "131"],
+    "Брянская область": ["32"],
+    "Владимирская область": ["33", "133"],
+    "Волгоградская область": ["34", "134"],
+    "Вологодская область": ["35"],
+    "Воронежская область": ["36", "136"],
+    "Ивановская область": ["37"],
+    "Иркутская область": ["38", "138"],
+    "Калининградская область": ["39", "91", "139"],
+    "Калужская область": ["40"],
+    "Камчатский край": ["41"],
+    "Кемеровская область — Кузбасс": ["42", "142"],
+    "Кировская область": ["43"],
+    "Костромская область": ["44"],
+    "Курганская область": ["45"],
+    "Курская область": ["46"],
+    "Ленинградская область": ["47", "147"],
+    "Липецкая область": ["48"],
+    "Магаданская область": ["49"],
+    "Московская область": ["50", "90", "150", "190", "250", "550", "750", "790"],
+    "Мурманская область": ["51"],
+    "Нижегородская область": ["52", "152", "252"],
+    "Новгородская область": ["53"],
+    "Новосибирская область": ["54", "154", "754"],
+    "Омская область": ["55", "155"],
+    "Оренбургская область": ["56", "156"],
+    "Орловская область": ["57"],
+    "Пензенская область": ["58", "158"],
+    "Пермский край": ["59", "159"],
+    "Псковская область": ["60"],
+    "Ростовская область": ["61", "161", "761"],
+    "Рязанская область": ["62"],
+    "Самарская область": ["63", "163", "763"],
+    "Саратовская область": ["64", "164"],
+    "Сахалинская область": ["65"],
+    "Свердловская область": ["66", "96", "166", "196"],
+    "Смоленская область": ["67"],
+    "Тамбовская область": ["68"],
+    "Тверская область": ["69", "169"],
+    "Томская область": ["70"],
+    "Тульская область": ["71"],
+    "Тюменская область": ["72", "172"],
+    "Ульяновская область": ["73", "173"],
+    "Челябинская область": ["74", "174", "774"],
+    "Забайкальский край": ["75"],
+    "Ярославская область": ["76", "176"],
+    "Москва": ["77", "97", "99", "177", "197", "199", "777", "797", "799", "977", "997"],
+    "Санкт-Петербург": ["78", "98", "178", "198", "778"],
+    "Еврейская автономная область": ["79"],
+    "Донецкая Народная Республика": ["80", "180"],
+    "Луганская Народная Республика": ["81", "181"],
+    "Крым": ["82", "182"],
+    "Ненецкий автономный округ": ["83"],
+    "Херсонская область": ["84", "184"],
+    "Запорожская область": ["85", "185"],
+    "Ханты-Мансийский АО": ["86", "186"],
+    "Чукотский автономный округ": ["87"],
+    "Ямало-Ненецкий АО": ["89"],
+    "Севастополь": ["92", "192"],
+    "Байконур": ["94"],
+}
+
+# Единый справочник для обычной генерации и платного выбора региона.
+REGION_CHOICE_REGIONS = REGIONS
+
+REGION_WEIGHTS = {
+    "Москва": 12,
+    "Московская область": 10,
+    "Санкт-Петербург": 8,
+    "Краснодарский край": 7,
+    "Татарстан": 6,
+    "Свердловская область": 5,
+    "Ростовская область": 5,
+    "Нижегородская область": 4,
+    "Самарская область": 4,
+    "Челябинская область": 4,
+    "Башкортостан": 4,
+    "Красноярский край": 3,
+    "Новосибирская область": 3,
+    "Приморский край": 3,
+}
+
+# Серии, которые учитываются только с указанными кодами.
+SPECIAL_SERIES = {
+    "АМР": ["97"],
+    "ЕКХ": ["77", "97", "99", "177", "197", "199"],
+    "СКР": ["197", "199"],
+    "ХКХ": ["77"],
+    "ВВВ": ["77"],
+    "КОО": ["77"],
+    "ВКР": ["177"],
+    "ААА": ["77", "99"],
+    "ООО": ["77"],
+    "МММ": ["50", "90"],
+    "ССС": ["77", "97", "99"],
+    # МУР — Московский уголовный розыск; только московские коды региона.
+    "МУР": ["77", "97", "99", "177", "197", "199", "777", "797", "799", "977", "997"],
+}
+
+GOLD_SERIES = [
+    "ААА", "ВВВ", "ЕЕЕ", "ККК",
+    "МММ", "ННН", "ООО", "РРР",
+    "ССС", "ТТТ", "УУУ", "ХХХ"
+]
+
+WORD_SERIES = [
+    "ВАМ", "ВАУ", "ХАМ", "УХА",
+    "НОТ", "ВОТ", "ТАМ", "ОСА", "МУР"
+]
+
+SPECIAL_DIGITS = {
+    "007", "100",
+    "111", "222", "333", "444",
+    "555", "666", "700", "777",
+    "800", "888", "900", "999"
+}
+
+LADDER_DIGITS = {
+    "123", "234", "345", "456",
+    "567", "678", "789"
+}
+
+BEAUTIFUL_DIGITS = SPECIAL_DIGITS | LADDER_DIGITS
+
+
+def pick_region():
+    regions = []
+    weights = []
+
+    for name, codes in REGIONS.items():
+        weight = REGION_WEIGHTS.get(name, 1)
+
+        for code in codes:
+            regions.append((code, name))
+            weights.append(weight / len(codes))
+
+    return random.choices(regions, weights=weights, k=1)[0]
+
+
+def pick_special_series():
+    series = random.choice(list(SPECIAL_SERIES.keys()))
+    region = random.choice(SPECIAL_SERIES[series])
+
+    region_name = next(
+        (
+            name for name, codes in REGIONS.items()
+            if region in codes
+        ),
+        "Москва"
+    )
+
+    return series, region, region_name
+
+
+def random_letters(ordinary=False):
+    while True:
+        letters = "".join(random.choices(LETTERS, k=3))
+
+        if ordinary:
+            if letters in SPECIAL_SERIES or letters in GOLD_SERIES:
+                continue
+
+            if letters[0] == letters[1] or letters[1] == letters[2]:
+                continue
+
+        return letters
+
+def random_pretty_letters():
+    # Чаще выдаём запоминающиеся буквенные сочетания, не меняя редкость номера.
+    if random.random() < 0.35:
+        return random.choice([series for series in WORD_SERIES if series != "МУР"])
+    return random_letters(ordinary=True)
+
+
+def random_digits():
+    digits = "".join(random.choices("0123456789", k=3))
+    while digits == "000":
+        digits = "".join(random.choices("0123456789", k=3))
+    return digits
+
+
+# =========================================================
+# ХАРАКТЕРИСТИКИ И ОПРЕДЕЛЕНИЕ РЕДКОСТИ
+# =========================================================
+
+def is_special_series(letters, region_code):
+    return (
+        letters in SPECIAL_SERIES
+        and region_code in SPECIAL_SERIES[letters]
+    )
+
+
+def has_rare_letter_feature(letters):
+    # Лесенка становится Rare только вместе с выразительным рисунком букв.
+    return letters in WORD_SERIES or letters[0] == letters[2]
+
+
+def random_rare_letters():
+    # В редких номерах чаще показываем красивые словесные серии и зеркальные буквы.
+    if random.random() < 0.5:
+        return random.choice([series for series in WORD_SERIES if series != "МУР"])
+    while True:
+        letters = random_letters(ordinary=True)
+        if letters[0] == letters[2]:
+            return letters
+
+
+def classify_plate(letters, digits, region_code):
+    special = is_special_series(letters, region_code)
+
+    if special and digits in SPECIAL_DIGITS:
+        return "Legendary"
+
+    if digits == "000":
+        return "Common"
+
+    # 001 is a recognizable but less powerful pattern: Rare, not Epic.
+    if digits == "001":
+        return "Rare"
+
+    if (
+        digits in SPECIAL_DIGITS
+        or len(set(digits)) == 1
+    ):
+        return "Epic"
+
+    if digits in LADDER_DIGITS:
+        return "Rare" if has_rare_letter_feature(letters) else "Uncommon"
+
+    if digits[0] == digits[2]:
+        return "Rare"
+
+    if (
+        digits[0] == digits[1]
+        or digits[1] == digits[2]
+        or letters[0] == letters[1]
+        or letters[1] == letters[2]
+    ):
+        return "Uncommon"
+
+    return "Common"
+
+
+
+
+def get_plate_tags(letters, digits, region_code=None):
+    tags = []
+    if len(set(digits)) == 1: tags.append("Три одинаковые цифры")
+    elif digits[0] == digits[2]: tags.append("Зеркальные цифры")
+    if digits in LADDER_DIGITS: tags.append("Цифровая лесенка")
+    if digits in SPECIAL_DIGITS: tags.append("Особая комбинация")
+    if is_special_series(letters, region_code): tags.append("Специальная серия")
+    elif letters in SPECIAL_SERIES: tags.append("Известная серия")
+    if letters in GOLD_SERIES: tags.append("Тройные буквы")
+    if letters in WORD_SERIES: tags.append("Словесная серия")
+    if letters[0] == letters[1] or letters[1] == letters[2]: tags.append("Повтор букв")
+    return tags
+
+def generate_plate_details(forced_rarity=None, forced_region_code=None):
+    if forced_rarity == "Mythic":
+        forced_rarity = "Legendary"
+    rarity = forced_rarity or random.choices(
+        [item[0] for item in RARITIES],
+        weights=[item[1] for item in RARITIES],
+        k=1
+    )[0]
+
+    if forced_region_code:
+        region_code = str(forced_region_code)
+        region_name = next((name for name, codes in REGIONS.items() if region_code in codes), None)
+        if not region_name:
+            region_name = next((name for name, codes in REGION_CHOICE_REGIONS.items() if region_code in codes), None)
+        if not region_name:
+            raise ValueError("Unsupported forced region")
+    else:
+        region_code, region_name = pick_region()
+
+    if forced_region_code and rarity == "Legendary":
+        compatible_series = [
+            series for series, codes in SPECIAL_SERIES.items()
+            if region_code in codes
+        ]
+        # Легендарная серия допустима только для закреплённых за ней регионов.
+        # Для остальных выбранных регионов этот редкий исход становится Epic,
+        # чтобы выбранный код региона всегда сохранялся.
+        if not compatible_series:
+            rarity = "Epic"
+
+    if rarity == "Common":
+        while True:
+            letters = random_pretty_letters()
+            digits = random_digits()
+
+            if classify_plate(letters, digits, region_code) == "Common":
+                break
+
+    elif rarity == "Uncommon":
+        uncommon_patterns = [
+            "110", "112", "122", "211",
+            "221", "233", "344", "455",
+            "566", "677", "788", "899",
+            "123", "234", "345", "456", "567", "678", "789"
+        ]
+        # Slightly favor the more immediately recognizable paired patterns.
+        featured = {"112", "122", "211", "221"}
+        digits = random.choices(
+            uncommon_patterns,
+            weights=[1.5 if value in featured else 1 for value in uncommon_patterns],
+            k=1
+        )[0]
+        letters = random_pretty_letters()
+        if digits in LADDER_DIGITS:
+            while has_rare_letter_feature(letters):
+                letters = random_pretty_letters()
+
+    elif rarity == "Rare":
+        rare_patterns = [
+            "001", "101", "202", "303", "404",
+            "505", "606", "707", "808", "909",
+            "123", "234", "345", "456", "567", "678", "789"
+        ]
+        # Mirror digits and 001 are Rare; ladders need a strong letter pattern.
+        digits = random.choice(rare_patterns)
+        letters = random_rare_letters() if digits in LADDER_DIGITS else random_pretty_letters()
+
+    elif rarity == "Epic":
+        epic_patterns = [
+            "111", "222", "333", "444",
+            "555", "666", "888", "999",
+            "007", "100", "200", "300",
+            "500", "700", "800", "900"
+        ]
+        # Triple repeats stand out more, so favor them without changing Epic odds.
+        digits = random.choices(
+            epic_patterns,
+            weights=[1.5 if len(set(value)) == 1 else 1 for value in epic_patterns],
+            k=1
+        )[0]
+        letters = random_pretty_letters()
+
+    elif rarity == "Legendary":
+        # Легендарный номер всегда использует подтверждённую серию и допустимую особую комбинацию.
+        if forced_region_code:
+            compatible = [series for series, codes in SPECIAL_SERIES.items() if region_code in codes]
+            if not compatible:
+                raise ValueError("No Legendary series for selected region")
+            letters = random.choice(compatible)
+        else:
+            letters, region_code, region_name = pick_special_series()
+        digits = random.choice(sorted(SPECIAL_DIGITS))
+
+    else:  # Legacy Mythic requests are normalized to Legendary
+        if forced_region_code:
+            compatible = [series for series, codes in SPECIAL_SERIES.items() if region_code in codes]
+            if not compatible:
+                raise ValueError("No Legendary series for selected region")
+            letters = random.choice(compatible)
+        else:
+            letters, region_code, region_name = pick_special_series()
+        digits = random_digits()
+        while digits in BEAUTIFUL_DIGITS:
+            digits = random_digits()
+
+    # Комбинация 000 не существует: блокируем её независимо от ветки генерации.
+    if digits == "000":
+        return generate_plate_details(forced_rarity, forced_region_code)
+
+    # Дополнительная проверка: номер должен соответствовать редкости.
+    actual_rarity = classify_plate(letters, digits, region_code)
+
+    if actual_rarity != rarity:
+        # Защита от случайного несоответствия.
+        # При покупке сохраняем запрошенную редкость при повторной генерации.
+        return generate_plate_details(forced_rarity, forced_region_code)
+
+    tags = get_plate_tags(letters, digits, region_code)
+
+    number = f"{letters[0]}{digits}{letters[1:]} {region_code}"
+
+    return {
+        "number": number,
+        "rarity": rarity,
+        "rarity_ru": RARITY_NAMES[rarity],
+        "points": len(tags),
+        "tags": tags,
+        "price": random.randint(700, 1400),
+        "region": region_code,
+        "region_name": region_name,
+    }
+
+
+
+def plate_value(number, rarity):
+    base = {"Common":504,"Uncommon":1008,"Rare":2016,"Epic":4200,"Legendary":11200,"Mythic":11200}
+    parts = number.split()
+    if len(parts) != 2 or len(parts[0]) != 6: return base.get(rarity,90)
+    body, region = parts
+    letters, digits = body[0]+body[4:6], body[1:4]
+    value = float(base.get(rarity,90))
+    if len(set(digits)) == 1: value *= 1.5646
+    elif digits in SPECIAL_DIGITS: value *= 2.2
+    elif digits in LADDER_DIGITS: value *= 1.423
+    elif digits[0] == digits[2]: value *= 1.39
+    elif digits[0] == digits[1] or digits[1] == digits[2]: value *= 1.18
+    if digits in {"007","100","777","888","999"}: value *= 1.145
+    if letters in SPECIAL_SERIES and region in SPECIAL_SERIES[letters]: value *= 1.98
+    elif letters in GOLD_SERIES: value *= 1.8
+    elif letters in WORD_SERIES: value *= 1.32
+    elif len(set(letters)) == 1: value *= 1.6
+    elif letters[0] == letters[1] or letters[1] == letters[2]: value *= 1.2
+    region_name = next((name for name,codes in REGIONS.items() if region in codes), "")
+    value *= 1 + min(REGION_WEIGHTS.get(region_name,1),12)*0.025
+    if len(region)==3: value *= 1.12
+    if region in {"77","97","99","177","197","199","777","799"}: value *= 1.2
+    value *= 1 + min(len(get_plate_tags(letters,digits,region)),5)*0.056
+    return max(100,int(round(value/50)*50))
+
+
+@app.post("/api/spin")
+async def spin(request: Request, free: bool = False, bonus: bool = False, legendary: bool = False):
+    user = await current_user(request)
+    database = db(request)
+    uid = user["user_id"]
+    now = int(time.time())
+    row = await database.prepare("""SELECT coins, spins, last_free_spin_at, bonus_spins_pending,
+        legendary_spins_pending, next_region_code, inventory_slots, bonus_spin_progress
+        FROM users WHERE user_id=?""").bind(uid).first()
+    if not row: raise HTTPException(404, "Игрок не найден")
+    count = await database.prepare("SELECT COUNT(*) AS n FROM plates WHERE owner_id=?").bind(uid).first()
+    capacity = int(row.get("inventory_slots") or 10)
+    if int(count["n"]) + max(0,int(row.get("legendary_spins_pending") or 0)-(1 if legendary else 0)) >= capacity:
+        raise HTTPException(400, f"Коллекция заполнена: {count['n']} из {capacity} слотов.")
+    free_ready = int(row.get("last_free_spin_at") or 0)==0 or now-int(row.get("last_free_spin_at") or 0)>=86400
+    used_free = used_bonus = used_paid = used_legendary = False
+    if legendary:
+        if int(row.get("legendary_spins_pending") or 0)<=0: raise HTTPException(400,"У тебя нет купленного легендарного спина.")
+        changed=await database.prepare("UPDATE users SET legendary_spins_pending=legendary_spins_pending-1 WHERE user_id=? AND legendary_spins_pending>0").bind(uid).run()
+        used_legendary=True
+    elif bonus:
+        if int(row.get("bonus_spins_pending") or 0)<=0: raise HTTPException(400,"Бонусный спин пока недоступен.")
+        changed=await database.prepare("UPDATE users SET bonus_spins_pending=bonus_spins_pending-1 WHERE user_id=? AND bonus_spins_pending>0").bind(uid).run()
+        used_bonus=True
+    elif free:
+        if not free_ready: raise HTTPException(400,"Бесплатный спин пока недоступен.")
+        changed=await database.prepare("UPDATE users SET last_free_spin_at=?, free_spin_notified_for=0 WHERE user_id=? AND (last_free_spin_at=0 OR last_free_spin_at<=?)").bind(now,uid,now-86400).run()
+        used_free=True
+    elif int(row.get("spins") or 0)>0:
+        changed=await database.prepare("UPDATE users SET spins=spins-1 WHERE user_id=? AND spins>0").bind(uid).run()
+    elif int(row.get("coins") or 0)>=1000:
+        changed=await database.prepare("UPDATE users SET coins=coins-1000 WHERE user_id=? AND coins>=1000").bind(uid).run()
+        used_paid=True
+    else:
+        raise HTTPException(400,"1 спин — 1 000₽")
+    if int((changed.meta or {}).get("changes",0)) != 1:
+        raise HTTPException(409,"Баланс или спины изменились. Обнови игру и попробуй снова.")
+    selected_region = row.get("next_region_code")
+    plate_data = generate_plate_details(forced_rarity="Legendary" if used_legendary else None, forced_region_code=selected_region)
+    number, rarity_name = plate_data["number"], plate_data["rarity"]
+    xp_gain = 10 + (20 if rarity_name in ("Rare","Epic","Legendary","Mythic") else 0)
+    await database.prepare("""UPDATE users SET total_spins=total_spins+1,
+        bonus_spin_progress=CASE WHEN bonus_spin_progress>=19 THEN 0 ELSE bonus_spin_progress+1 END,
+        bonus_spins_pending=bonus_spins_pending+CASE WHEN bonus_spin_progress>=19 THEN 1 ELSE 0 END,
+        rare_plates=rare_plates+?, xp=xp+?, next_region_code=NULL WHERE user_id=?""").bind(1 if rarity_name in ("Rare","Epic","Legendary","Mythic") else 0,xp_gain,uid).run()
+    inserted=await database.prepare("INSERT INTO plates(owner_id,number,rarity,created_at) VALUES(?,?,?,?)").bind(uid,number,rarity_name,now).run()
+    plate_id=(inserted.meta or {}).get("last_row_id")
+    await database.prepare("""INSERT INTO daily_task_progress(user_id,task_date,task_key,progress,claimed)
+        VALUES(?,?, 'spin_5',1,0) ON CONFLICT(user_id,task_date,task_key)
+        DO UPDATE SET progress=MIN(5,progress+1)""").bind(uid,time.strftime("%Y-%m-%d",time.gmtime(now))).run()
+    if rarity_name in ("Rare","Epic","Legendary","Mythic"):
+        await database.prepare("""INSERT INTO daily_task_progress(user_id,task_date,task_key,progress,claimed)
+            VALUES(?,?, 'rare_1',1,0) ON CONFLICT(user_id,task_date,task_key)
+            DO UPDATE SET progress=MIN(1,progress+1)""").bind(uid,time.strftime("%Y-%m-%d",time.gmtime(now))).run()
+    updated=await database.prepare("""SELECT coins,spins,last_free_spin_at,bonus_spin_progress,
+        bonus_spins_pending,legendary_spins_pending FROM users WHERE user_id=?""").bind(uid).first()
+    seconds=max(0,86400-(now-int(updated.get("last_free_spin_at") or 0)))
+    return {"plate":{"id":plate_id,"number":number,"rarity":rarity_name,"rarity_ru":RARITY_NAMES[rarity_name],
+        "tags":plate_data["tags"],"points":plate_data["points"],"region":plate_data["region"],
+        "region_name":plate_data["region_name"],"quick_sell_price":int(plate_value(number,rarity_name)*0.70)},
+        "reward":0,"coins":updated["coins"],"spins":updated["spins"],"used_free_spin":used_free,
+        "used_bonus_spin":used_bonus,"bonus_spin_progress":int(updated["bonus_spin_progress"]),
+        "bonus_spins_pending":int(updated["bonus_spins_pending"]),"used_paid_spin":used_paid,
+        "used_legendary_spin":used_legendary,"legendary_spins_pending":int(updated["legendary_spins_pending"] or 0),
+        "used_region_choice":bool(selected_region),"free_spin_available":seconds==0,"free_spin_seconds":seconds,
+        "plate_analysis":None}
+
+
 @app.get("/progress")
 async def progress():
     return HTMLResponse(PROGRESS_HTML)

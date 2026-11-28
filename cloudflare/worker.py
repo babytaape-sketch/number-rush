@@ -276,10 +276,15 @@ async def settle_due_auctions(request: Request, now: int | None = None):
         task_date = daily_task_date(now)
         signature = (int(listing["plate_id"]), str(winner["bidder_id"]), str(listing["seller_id"]), now)
         statements = [
+            # Transfer ownership first, but only while this exact due auction and
+            # the seller's ownership are both still present. Every later write is
+            # chained to this successful compare-and-set.
+            database.prepare("""UPDATE plates SET owner_id=? WHERE id=? AND owner_id=?
+                AND EXISTS(SELECT 1 FROM listings WHERE id=? AND listing_type='auction'
+                    AND auction_started_at IS NOT NULL AND auction_ends_at<=?)""").bind(
+                        winner["bidder_id"], listing["plate_id"], listing["seller_id"], listing["id"], now),
             database.prepare("""INSERT INTO market_transactions(plate_id,buyer_id,seller_id,price,created_at)
-                SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM listings
-                WHERE id=? AND listing_type='auction' AND auction_started_at IS NOT NULL
-                AND auction_ends_at<=?)""").bind(*signature[:3], final_price, now, listing["id"], now),
+                SELECT ?,?,?,?,? WHERE changes()=1""").bind(*signature[:3], final_price, now),
             database.prepare("DELETE FROM listings WHERE id=? AND changes()=1").bind(listing["id"]),
         ]
         # Every payout is chained to the successful listing deletion. A concurrent
@@ -296,8 +301,6 @@ async def settle_due_auctions(request: Request, now: int | None = None):
                 WHERE user_id=? AND changes()=1""").bind(seller_payout, listing["seller_id"]),
             database.prepare("""UPDATE users SET xp=COALESCE(xp,0)+5
                 WHERE user_id=? AND changes()=1""").bind(winner["bidder_id"]),
-            database.prepare("""UPDATE plates SET owner_id=? WHERE id=? AND owner_id=?
-                AND changes()=1""").bind(winner["bidder_id"], listing["plate_id"], listing["seller_id"]),
             database.prepare("""UPDATE auction_bids SET is_active=0,reserved=0
                 WHERE listing_id=? AND changes()=1""").bind(listing["id"]),
             database.prepare("""INSERT INTO market_notifications(user_id,message,created_at)

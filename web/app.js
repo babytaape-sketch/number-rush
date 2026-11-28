@@ -926,22 +926,13 @@ function openCollectionPlateDetails(plateId) {
     overlay.querySelector(".plate-details-close")?.focus();
 }
 
-$("items").addEventListener("change", event => {
-    const checkbox = event.target.closest("[data-select-plate]");
-    if (!checkbox) return;
-    const id = Number(checkbox.dataset.selectPlate);
-    if (checkbox.checked) selectedCollectionIds.add(id);
-    else selectedCollectionIds.delete(id);
-    renderCollection();
-});
-
 $("collection-select-toggle")?.addEventListener("click", () => {
     collectionSelectMode = !collectionSelectMode;
     if (!collectionSelectMode) selectedCollectionIds.clear();
     const button = $("collection-select-toggle");
     if (button) {
         button.setAttribute("aria-pressed", String(collectionSelectMode));
-        button.textContent = collectionSelectMode ? "ГОТОВО" : "ВЫБРАТЬ";
+        button.textContent = "ВЫБРАТЬ";
         button.classList.toggle("is-open", collectionSelectMode);
     }
     renderCollection();
@@ -990,12 +981,15 @@ function updateCollectionSelectionControls() {
 
 $("items").addEventListener("click", event => {
     if (collectionSelectMode && !event.target.closest("button, input, label")) {
-        const card = event.target.closest(".collection-item");
-        const checkbox = card?.querySelector("[data-select-plate]");
-        if (checkbox) {
-            checkbox.checked = !checkbox.checked;
-            checkbox.dispatchEvent(new Event("change", { bubbles: true }));
-            return;
+        const card = event.target.closest(".collection-item.collection-selectable");
+        if (card) {
+            const id = Number(card.dataset.plateId || card.querySelector("[data-plate-details]")?.dataset.plateDetails);
+            if (id) {
+                if (selectedCollectionIds.has(id)) selectedCollectionIds.delete(id);
+                else selectedCollectionIds.add(id);
+                renderCollection();
+                return;
+            }
         }
     }
     const detailsButton = event.target.closest("[data-plate-details]");
@@ -1064,8 +1058,7 @@ function renderCollection() {
     updateCollectionSelectionControls();
     root.innerHTML = rows.length
         ? rows.map(p => `
-            <article class="item collection-item ${collectionSelectMode && !p.is_listed ? "collection-selectable" : ""} ${selectedCollectionIds.has(Number(p.id)) ? "is-selected" : ""}">
-                ${collectionSelectMode && !p.is_listed ? `<label class="collection-select-check"><input type="checkbox" data-select-plate="${p.id}" ${selectedCollectionIds.has(Number(p.id)) ? "checked" : ""}><span></span></label>` : ""}
+            <article class="item collection-item ${collectionSelectMode && !p.is_listed ? "collection-selectable" : ""} ${selectedCollectionIds.has(Number(p.id)) ? "is-selected" : ""}" data-plate-id="${p.id}">
                 <div class="collection-plate-wrap">
                     ${createMiniPlate(p.number, p.rarity)}
                 </div>

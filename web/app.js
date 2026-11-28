@@ -1210,9 +1210,9 @@ function renderShop(packages, regionOptions = [], pendingRegionCode = null) {
                 <div class="shop-plate-copy">
                     <span class="shop-rarity-label">◆ ЛЕГЕНДАРНАЯ СЕРИЯ</span>
                     <h4>${title} НОМЕР</h4>
-                    <p>Гарантированная редкость</p>
-                    <div class="shop-plate-price"><b>1₽</b> <span>ВРЕМЕННАЯ ЦЕНА</span></div>
-                    <button class="shop-buy-button" data-buy-legendary-test>КУПИТЬ ЗА 1₽</button>
+                    <p>Гарантированная легендарная редкость. После оплаты нажми основную золотую кнопку «Легендарный спин» — номер появится только после прокрутки.</p>
+                    <div class="shop-plate-price"><b>⭐ ${Number(pack.stars)} Stars</b> <span>ОПЛАТА TELEGRAM</span></div>
+                    <button class="shop-buy-button" data-buy-package="${escapeHtml(pack.id)}">КУПИТЬ ЗА ${Number(pack.stars)} STARS</button>
                 </div>
                 <div class="shop-plate-visual" aria-label="Пример российского номерного знака">
                     <div class="shop-real-plate">${createMiniPlate(`${plateLetters} ${region}`)}</div>
@@ -1259,11 +1259,6 @@ $("shop")?.addEventListener("click", event => {
         purchaseRegionChoice(regionButton);
         return;
     }
-    const testLegendaryButton = event.target.closest("[data-buy-legendary-test]");
-    if (testLegendaryButton) {
-        purchaseLegendaryForTest(testLegendaryButton);
-        return;
-    }
     const buyButton = event.target.closest("[data-buy-package]");
     if (buyButton) buyStarPackage(buyButton.dataset.buyPackage, buyButton);
 });
@@ -1290,33 +1285,6 @@ async function purchaseRegionChoice(button) {
         alert(error.message);
         button.disabled = false;
         button.textContent = "КУПИТЬ ЗА 10 000₽";
-    }
-}
-
-async function purchaseLegendaryForTest(button) {
-    if (!button || button.disabled || spinInProgress) return;
-    if (collectionCache.length + legendarySpinsPending >= 50) {
-        showCollectionFullModal();
-        return;
-    }
-    button.disabled = true;
-    button.textContent = "ПОКУПАЕМ…";
-    try {
-        const result = await api("/api/shop/legendary-test-purchase", { method: "POST" });
-        currentCoins = Number(result.coins ?? currentCoins);
-        legendarySpinsPending = Number(result.legendary_spins_pending ?? (legendarySpinsPending + 1));
-        const coinsElement = $("coins");
-        if (coinsElement) coinsElement.textContent = formatRubles(currentCoins);
-        updateSpinAvailability();
-        if ($("hint")) $("hint").textContent = "✨ Легендарный спин куплен! Нажми золотую кнопку «Легендарный спин», когда будешь готов.";
-        await refresh();
-    } catch (error) {
-        if (String(error.message || "").toLowerCase().includes("коллекция заполнена")) showCollectionFullModal();
-        else alert(error.message);
-    } finally {
-        button.disabled = false;
-        button.textContent = "КУПИТЬ ЗА 1₽";
-        updateSpinAvailability();
     }
 }
 

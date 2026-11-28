@@ -572,6 +572,16 @@ function createMiniPlate(number, rarity = "Common") {
 // ФИЛЬТРЫ И ИЗБРАННОЕ РЫНКА
 // =========================================================
 
+function formatAuctionTime(seconds) {
+    const value = Math.max(0, Number(seconds || 0));
+    const hours = Math.floor(value / 3600);
+    const minutes = Math.floor((value % 3600) / 60);
+    const secs = value % 60;
+    return hours > 0
+        ? `${hours}ч ${String(minutes).padStart(2, "0")}м`
+        : `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
 function renderMarket() {
     const root = $("market-items");
     if (!root) return;
@@ -601,20 +611,31 @@ function renderMarket() {
 
     root.innerHTML = rows.length
         ? rows.map(p => {
+            const auction = p.listing_type === "auction";
+            const timeLabel = p.auction_started ? "До конца" : "Первая ставка за";
             return `
-                <div class="item market-item">
+                <div class="item market-item ${auction ? "market-auction-item" : ""}">
                     <div class="market-item-info">
                         <div class="market-plate-wrap">${createMiniPlate(p.number, p.rarity)}</div>
                         <div class="market-meta">
                             <span class="market-rarity" data-rarity="${escapeHtml(p.rarity)}">${escapeHtml(rarityNames[p.rarity] || p.rarity)}</span>
                             ${renderTags(p.tags)}
+                            ${auction ? `
+                                <div class="auction-market-info">
+                                    <b>🔨 АУКЦИОН</b>
+                                    <span>${p.bid_count} ставок · ${timeLabel}: <strong data-auction-countdown="${Number(p.auction_seconds_left || 0)}">${formatAuctionTime(p.auction_seconds_left)}</strong></span>
+                                    ${p.my_max_bid ? `<small>${p.my_is_leading ? "Вы лидируете" : "Ваша автоставка"} · лимит ${formatRubles(p.my_max_bid)}</small>` : ""}
+                                </div>` : ""}
                         </div>
                     </div>
                     <div class="market-price">
-                        <strong>${formatRubles(p.price)}</strong>
+                        <strong>${auction ? "Текущая ставка" : "Цена"}: ${formatRubles(p.price)}</strong>
                         ${p.is_mine
-                            ? `<button class="market-action cancel" data-cancel-listing="${p.listing_id}">СНЯТЬ</button>`
-                            : `<button class="market-action" data-buy-listing="${p.listing_id}">КУПИТЬ</button>`}
+                            ? `<button class="market-action cancel" data-cancel-listing="${p.listing_id}" ${auction && p.bid_count > 0 ? "disabled title='Нельзя снять после первой ставки'" : ""}>${auction ? "СНЯТЬ АУКЦИОН" : "СНЯТЬ"}</button>`
+                            : auction
+                                ? `<button class="market-action" data-auction-bid="${p.listing_id}">СДЕЛАТЬ СТАВКУ</button>
+                                   <button class="market-action" data-auction-auto="${p.listing_id}">АВТОСТАВКА</button>`
+                                : `<button class="market-action" data-buy-listing="${p.listing_id}">КУПИТЬ</button>`}
                     </div>
                 </div>
             `;
@@ -622,6 +643,13 @@ function renderMarket() {
         : '<div class="empty">Ничего не найдено. Измени фильтры или поисковый запрос.</div>';
 }
 
+setInterval(() => {
+    document.querySelectorAll("[data-auction-countdown]").forEach(node => {
+        const next = Math.max(0, Number(node.dataset.auctionCountdown || 0) - 1);
+        node.dataset.auctionCountdown = String(next);
+        node.textContent = formatAuctionTime(next);
+    });
+}, 1000);
 
 
 function updateMarketFilterIndicator() {
@@ -671,58 +699,102 @@ async function marketAction(action, listingId) {
     }
 }
 
-function askMarketPrice() {
+function askMarketListing() {
     return new Promise(resolve => {
         let value = "";
+        let listingType = "fixed";
         const overlay = document.createElement("div");
         overlay.className = "price-keypad-overlay";
-        overlay.innerHTML = `
-            <div class="price-keypad">
-                <div class="price-keypad-title">ЦЕНА НОМЕРА</div>
-                <div class="price-keypad-display">${formatRubles(0)}</div>
-                <div class="price-keypad-grid">
-                    ${[1,2,3,4,5,6,7,8,9].map(n => `<button type="button" data-digit="${n}">${n}</button>`).join("")}
-                    <button type="button" class="keypad-clear" data-clear="1">⌫</button>
-                    <button type="button" data-digit="0">0</button>
-                    <button type="button" class="keypad-cancel" data-cancel="1">ОТМЕНА</button>
-                </div>
-                <button type="button" class="price-keypad-submit" data-submit="1">ВЫСТАВИТЬ</button>
-            </div>`;
-        const display = overlay.querySelector(".price-keypad-display");
         const finish = result => {
             overlay.remove();
             resolve(result);
         };
+        const showPricePad = () => {
+            overlay.innerHTML = `
+                <div class="price-keypad">
+                    <div class="price-keypad-title">${listingType === "auction" ? "СТАРТОВАЯ ЦЕНА АУКЦИОНА" : "ЦЕНА НОМЕРА"}</div>
+                    <div class="price-keypad-display">${formatRubles(0)}</div>
+                    <div class="price-keypad-grid">
+                        ${[1,2,3,4,5,6,7,8,9].map(n => `<button type="button" data-digit="${n}">${n}</button>`).join("")}
+                        <button type="button" class="keypad-clear" data-clear="1">⌫</button>
+                        <button type="button" data-digit="0">0</button>
+                        <button type="button" class="keypad-cancel" data-cancel="1">ОТМЕНА</button>
+                    </div>
+                    <button type="button" class="price-keypad-submit" data-submit="1">${listingType === "auction" ? "ВЫСТАВИТЬ НА АУКЦИОН" : "ВЫСТАВИТЬ НА ПРОДАЖУ"}</button>
+                </div>`;
+        };
+        overlay.innerHTML = `
+            <div class="price-keypad">
+                <div class="price-keypad-title">КАК ВЫСТАВИТЬ НОМЕР?</div>
+                <button type="button" class="price-keypad-submit" data-type="fixed">💰 ФИКСИРОВАННАЯ ЦЕНА</button>
+                <button type="button" class="price-keypad-submit" data-type="auction">🔨 АУКЦИОН · 24 ЧАСА</button>
+                <button type="button" class="keypad-cancel" data-cancel="1">ОТМЕНА</button>
+            </div>`;
         overlay.addEventListener("click", event => {
             if (event.target === overlay || event.target.closest("[data-cancel]")) {
                 finish(null);
                 return;
             }
+            const typeButton = event.target.closest("[data-type]");
+            if (typeButton) {
+                listingType = typeButton.dataset.type;
+                showPricePad();
+                return;
+            }
             const digit = event.target.closest("[data-digit]");
             if (digit) {
                 if (value.length < 8) value += digit.dataset.digit;
-                display.innerHTML = `${formatRubles(value || 0)}`;
+                overlay.querySelector(".price-keypad-display").textContent = formatRubles(value || 0);
             }
             if (event.target.closest("[data-clear]")) {
                 value = value.slice(0, -1);
-                display.innerHTML = `${formatRubles(value || 0)}`;
+                overlay.querySelector(".price-keypad-display").textContent = formatRubles(value || 0);
             }
             if (event.target.closest("[data-submit]")) {
                 const price = Number(value);
-                if (Number.isInteger(price) && price >= 1 && price <= 10000000) finish(price);
+                if (Number.isInteger(price) && price >= 1 && price <= 10000000) {
+                    finish({ price, listing_type: listingType });
+                }
             }
         });
         document.body.appendChild(overlay);
     });
 }
 
+async function askAuctionBid(listingId, autoBid) {
+    const listing = marketCache.find(item => Number(item.listing_id) === Number(listingId));
+    if (!listing) return;
+    const minBid = listing.bid_count
+        ? Number(listing.price) + Math.max(1, Math.ceil(Number(listing.price) * 0.05))
+        : Number(listing.price);
+    const promptText = autoBid
+        ? `Укажи максимальную сумму автоставки. Минимум: ${formatRubles(minBid)}`
+        : `Укажи сумму следующей ставки. Минимум: ${formatRubles(minBid)}`;
+    const entered = window.prompt(promptText, String(minBid));
+    if (entered === null) return;
+    const amount = Number(String(entered).replace(/[\\s,]/g, ""));
+    if (!Number.isSafeInteger(amount) || amount < minBid || amount > 10000000) {
+        alert("Укажи корректную сумму не меньше минимальной ставки.");
+        return;
+    }
+    try {
+        await api(`/api/market/${listingId}/bid`, {
+            method: "POST",
+            body: JSON.stringify({ max_bid: amount, auto_bid: Boolean(autoBid) })
+        });
+        await refresh();
+    } catch (error) {
+        alert(error.message);
+    }
+}
+
 async function listPlate(plateId) {
-    const price = await askMarketPrice();
-    if (price === null) return;
+    const listing = await askMarketListing();
+    if (!listing) return;
     try {
         await api("/api/market/list", {
             method: "POST",
-            body: JSON.stringify({ plate_id: plateId, price })
+            body: JSON.stringify({ plate_id: plateId, ...listing })
         });
         await refresh();
     } catch (e) {
@@ -804,14 +876,13 @@ $("items").addEventListener("click", event => {
 $("market-items").addEventListener("click", event => {
     const buyButton = event.target.closest("[data-buy-listing]");
     const cancelButton = event.target.closest("[data-cancel-listing]");
+    const bidButton = event.target.closest("[data-auction-bid]");
+    const autoButton = event.target.closest("[data-auction-auto]");
 
-    if (buyButton) {
-        marketAction("buy", Number(buyButton.dataset.buyListing));
-    }
-
-    if (cancelButton) {
-        marketAction("cancel", Number(cancelButton.dataset.cancelListing));
-    }
+    if (buyButton) marketAction("buy", Number(buyButton.dataset.buyListing));
+    if (cancelButton && !cancelButton.disabled) marketAction("cancel", Number(cancelButton.dataset.cancelListing));
+    if (bidButton) askAuctionBid(Number(bidButton.dataset.auctionBid), false);
+    if (autoButton) askAuctionBid(Number(autoButton.dataset.auctionAuto), true);
 });
 
 

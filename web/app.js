@@ -589,8 +589,10 @@ function renderMarket() {
     const query = ($("market-search")?.value || "").trim().toLowerCase();
     const rarity = $("market-rarity")?.value || "all";
     const sort = $("market-sort")?.value || "newest";
+    const auctionsOnly = $("market-auctions-toggle")?.getAttribute("aria-pressed") === "true";
 
     let rows = marketCache.filter(p => {
+        if (auctionsOnly && p.listing_type !== "auction") return false;
         const matchesSearch = !query ||
             String(p.number).toLowerCase().includes(query) ||
             String(p.rarity_ru || p.rarity).toLowerCase().includes(query) ||
@@ -661,6 +663,15 @@ function updateMarketFilterIndicator() {
         ($("market-sort")?.value || "newest") !== "newest";
     indicator.hidden = !active;
 }
+
+$("market-auctions-toggle")?.addEventListener("click", () => {
+    const button = $("market-auctions-toggle");
+    if (!button) return;
+    const active = button.getAttribute("aria-pressed") === "true";
+    button.setAttribute("aria-pressed", String(!active));
+    button.classList.toggle("is-active", !active);
+    renderMarket();
+});
 
 $("market-filter-toggle")?.addEventListener("click", () => {
     const button = $("market-filter-toggle");

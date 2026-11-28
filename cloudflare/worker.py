@@ -7,7 +7,7 @@ from urllib.parse import parse_qsl
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
-from workers import asgi
+from workers import asgi, handler
 
 app = FastAPI(title="NUMBER RUSH API", docs_url=None, redoc_url=None)
 
@@ -1379,6 +1379,14 @@ async def frontend(path: str, request: Request):
     asset_url = f"https://assets.local/{path or 'index.html'}"
     upstream = await env.ASSETS.fetch(asset_url)
     return Response(content=await upstream.bytes(), status_code=upstream.status, headers=upstream.headers)
+
+
+@handler
+async def on_scheduled(event, env, ctx):
+    class ScheduledRequest:
+        scope = {"env": env}
+
+    await settle_due_auctions(ScheduledRequest())
 
 
 Default = asgi.entrypoint(app)

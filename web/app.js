@@ -461,6 +461,7 @@ let bonusSpinProgress = 0;
 let bonusSpinsPending = 0;
 let legendarySpinsPending = 0;
 let currentCoins = 0;
+let collectionSlots = 10;
 let rescueFundSeconds = 0;
 let rescueFundEligible = false;
 function renderRescueFund(me) {
@@ -839,7 +840,7 @@ function renderCollection() {
     if (sort === "newest") rows.sort((a,b) => Number(b.id) - Number(a.id));
 
     const count = $("collection-count");
-    if (count) count.textContent = collectionCache.length + " из 50 номеров";
+    if (count) count.textContent = collectionCache.length + " из " + collectionSlots + " номеров";
 
     root.innerHTML = rows.length
         ? rows.map(p => `
@@ -1145,7 +1146,7 @@ $("achievement-list")?.addEventListener("click", event => {
 });
 
 
-function renderShop(packages, regionOptions = [], pendingRegionCode = null) {
+function renderShop(packages, regionOptions = [], pendingRegionCode = null, inventorySlots = 10) {
     const rublesRoot = $("shop-packages");
     const platesRoot = $("shop-plate-packages");
     if (!rublesRoot || !platesRoot) return;
@@ -1164,6 +1165,23 @@ function renderShop(packages, regionOptions = [], pendingRegionCode = null) {
             <button class="shop-buy-button" data-buy-package="${escapeHtml(pack.id)}"><span>⭐ ${Number(pack.stars)} Stars</span><span>КУПИТЬ</span></button>
         </article>
     `).join("");
+
+    const inventoryRoot = $("shop-inventory-slots");
+    if (inventoryRoot) {
+        const full = Number(inventorySlots) >= 40;
+        inventoryRoot.innerHTML = `
+            <article class="shop-region-card inventory-slots-card ${full ? "is-pending" : ""}">
+                <div class="shop-region-icon">📦</div>
+                <div class="shop-region-copy">
+                    <span class="shop-region-kicker">РАСШИРЕНИЕ ИНВЕНТАРЯ</span>
+                    <strong>Место для номеров</strong>
+                    <p>Сейчас: <b>${Number(inventorySlots)} / 40 слотов</b>. Покупка добавляет ещё 5 слотов.</p>
+                </div>
+                <div class="inventory-slots-progress"><span style="width:${Math.min(100, Number(inventorySlots) / 40 * 100)}%"></span></div>
+                <div class="shop-region-price">${full ? "МАКСИМУМ ДОСТИГНУТ" : "+5 СЛОТОВ · 300 000₽"}</div>
+                <button type="button" class="shop-buy-button shop-region-buy" data-buy-inventory-slots ${full ? "disabled" : ""}>${full ? "УЖЕ 40 ИЗ 40" : "КУПИТЬ ЗА 300 000₽"}</button>
+            </article>`;
+    }
 
     const regionRoot = $("shop-region-choice");
     if (regionRoot) {
@@ -1254,6 +1272,11 @@ $("shop")?.addEventListener("click", event => {
         $("shop-cash-view")?.classList.toggle("hidden", view !== "cash");
         return;
     }
+    const slotsButton = event.target.closest("[data-buy-inventory-slots]");
+    if (slotsButton) {
+        purchaseInventorySlots(slotsButton);
+        return;
+    }
     const regionButton = event.target.closest("[data-buy-region-choice]");
     if (regionButton) {
         purchaseRegionChoice(regionButton);
@@ -1262,6 +1285,25 @@ $("shop")?.addEventListener("click", event => {
     const buyButton = event.target.closest("[data-buy-package]");
     if (buyButton) buyStarPackage(buyButton.dataset.buyPackage, buyButton);
 });
+
+async function purchaseInventorySlots(button) {
+    if (button.disabled) return;
+    button.disabled = true;
+    button.textContent = "ПОКУПАЕМ…";
+    try {
+        const result = await api("/api/inventory-slots/purchase", { method: "POST" });
+        currentCoins = Number(result.coins);
+        collectionSlots = Number(result.inventory_slots);
+        const coinsElement = $("coins");
+        if (coinsElement) coinsElement.textContent = formatRubles(currentCoins);
+        await refresh();
+        alert(`Готово! Вместимость коллекции увеличена до ${collectionSlots} слотов.`);
+    } catch (error) {
+        alert(error.message);
+        button.disabled = false;
+        button.textContent = "КУПИТЬ ЗА 300 000₽";
+    }
+}
 
 async function purchaseRegionChoice(button) {
     const select = $("shop-region-select");
@@ -1415,7 +1457,7 @@ async function showPublicPlayerStats(playerId) {
             <div class="public-player-stats">
                 <div><small>Баланс</small><b>${formatRubles(p.coins)}</b></div>
                 <div><small>Всего спинов</small><b>${Number(p.total_spins).toLocaleString("ru-RU")}</b></div>
-                <div><small>Коллекция</small><b>${Number(p.collection_count)} / 50</b></div>
+                <div><small>Коллекция</small><b>${Number(p.collection_count)} / ${Number(p.collection_limit || 10)}</b></div>
                 <div><small>Редких номеров</small><b>${Number(p.rare_plates).toLocaleString("ru-RU")}</b></div>
                 <div><small>Продаж</small><b>${Number(p.sales_count).toLocaleString("ru-RU")}</b></div>
                 <div><small>Покупок</small><b>${Number(p.purchases_count).toLocaleString("ru-RU")}</b></div>
@@ -1449,6 +1491,7 @@ async function refresh() {
     bonusSpinProgress = Number(me.bonus_spin_progress ?? 0);
     bonusSpinsPending = Number(me.bonus_spins_pending ?? 0);
     legendarySpinsPending = Number(me.legendary_spins_pending ?? 0);
+    collectionSlots = Number(me.collection_limit ?? 10);
     currentCoins = Number(me.coins ?? 0);
     renderRescueFund(me);
     updateSpinAvailability();
@@ -1498,7 +1541,7 @@ async function refresh() {
 
     const shopPackages = await api("/api/shop");
     const regionOptions = await api("/api/region-choice/options");
-    renderShop(shopPackages, regionOptions, me.next_region_code || null);
+    renderShop(shopPackages, regionOptions, me.next_region_code || null, collectionSlots);
 }
 
 // =========================================================
@@ -1513,7 +1556,7 @@ function showCollectionFullModal() {
             <button type="button" class="plate-details-close" aria-label="Закрыть">×</button>
             <div class="collection-full-icon">📦</div>
             <h3 id="collection-full-title">Коллекция заполнена</h3>
-            <p>У тебя уже 50 из 50 номеров. Чтобы сделать новый спин, сначала освободи место — продай один из номеров.</p>
+            <p>Коллекция заполнена (${collectionCache.length} из ${collectionSlots}). Освободи место или купи дополнительные слоты в магазине.</p>
             <button type="button" class="collection-full-action">Понятно</button>
         </section>`;
     const close = () => {
@@ -1534,7 +1577,7 @@ function showCollectionFullModal() {
 async function runSpin(spinType = "paid") {
     const useFree = spinType === "daily" || spinType === "bonus";
     if (spinInProgress) return;
-    if (collectionCache.length >= 50) {
+    if (collectionCache.length >= collectionSlots) {
         showCollectionFullModal();
         return;
     }

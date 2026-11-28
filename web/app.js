@@ -959,8 +959,10 @@ function renderCollection() {
                 </div>
                 <small class="collection-value">Оценка: ${formatRubles(p.market_value || 0)}</small>
                 ${p.is_listed
-                    ? (p.listing_type === "auction" && Number(p.listing_bid_count || 0) > 0
-                        ? '<button type="button" class="collection-sale-status" disabled>🔨 АУКЦИОН · СНЯТИЕ НЕДОСТУПНО</button>'
+                    ? (p.listing_type === "auction"
+                        ? (Number(p.listing_bid_count || 0) > 0
+                            ? '<button type="button" class="collection-sale-status" disabled>🔨 АУКЦИОН · СНЯТИЕ НЕДОСТУПНО</button>'
+                            : `<button type="button" class="collection-sale-status" data-cancel-listing="${p.listing_id}">🔨 СНЯТЬ С АУКЦИОНА</button>`)
                         : `<button type="button" class="collection-sale-status" data-cancel-listing="${p.listing_id}">НА РЫНКЕ · СНЯТЬ</button>`)
                     : `<div class="collection-actions">
                         <button class="market-action quick-sell" data-quick-sell="${p.id}">ПРОДАТЬ ЗА ${formatRubles(p.quick_sell_price || 0)}</button>

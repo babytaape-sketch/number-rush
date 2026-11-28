@@ -27,7 +27,10 @@ load_dotenv()
 BASE_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = BASE_DIR / "web"
 DB_PATH = os.getenv("DATABASE_PATH", str(BASE_DIR / "number_rush.db"))
-MAX_COLLECTION_SIZE = 50
+DEFAULT_COLLECTION_SLOTS = 10
+MAX_COLLECTION_SLOTS = 40
+INVENTORY_SLOT_PACK_SIZE = 5
+INVENTORY_SLOT_PACK_PRICE = 300000
 REGION_CHOICE_PRICE = 10000
 DEV_MODE = os.getenv("DEV_MODE", "true").lower() == "true"
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
@@ -207,6 +210,9 @@ with db() as con:
     if "next_region_code" not in columns:
         con.execute("ALTER TABLE users ADD COLUMN next_region_code TEXT")
 
+    if "inventory_slots" not in columns:
+        con.execute("ALTER TABLE users ADD COLUMN inventory_slots INTEGER NOT NULL DEFAULT 10")
+
     con.execute("""CREATE TABLE IF NOT EXISTS app_migrations (migration_id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)""")
     if not con.execute("SELECT 1 FROM app_migrations WHERE migration_id=?", ("backfill_rare_plates_counter",)).fetchone():
         con.execute(
@@ -307,6 +313,40 @@ def purchase_region_choice(payload: RegionChoicePurchase, authorization: str | N
         con.commit()
     return {"success": True, "coins": new_balance, "region_code": code, "region_name": region_name, "price": REGION_CHOICE_PRICE}
 
+@app.post("/api/inventory-slots/purchase")
+def purchase_inventory_slots(authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    uid = user["user_id"]
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute(
+            "SELECT coins, inventory_slots FROM users WHERE user_id=?",
+            (uid,)
+        ).fetchone()
+        current_slots = int(row["inventory_slots"] or DEFAULT_COLLECTION_SLOTS)
+        if current_slots >= MAX_COLLECTION_SLOTS:
+            con.rollback()
+            raise HTTPException(400, "Уже достигнут максимум — 40 слотов.")
+        if row["coins"] < INVENTORY_SLOT_PACK_PRICE:
+            con.rollback()
+            raise HTTPException(400, "Недостаточно рублей. Нужно 300 000₽.")
+        new_slots = min(MAX_COLLECTION_SLOTS, current_slots + INVENTORY_SLOT_PACK_SIZE)
+        new_coins = int(row["coins"]) - INVENTORY_SLOT_PACK_PRICE
+        con.execute(
+            "UPDATE users SET coins=?, inventory_slots=? WHERE user_id=?",
+            (new_coins, new_slots, uid)
+        )
+        con.commit()
+    return {
+        "success": True,
+        "coins": new_coins,
+        "inventory_slots": new_slots,
+        "slots_added": new_slots - current_slots,
+        "price": INVENTORY_SLOT_PACK_PRICE,
+        "max_slots": MAX_COLLECTION_SLOTS,
+    }
+
+
 @app.get("/api/shop")
 def get_shop(authorization: str | None = Header(default=None)):
     current_user(authorization)
@@ -325,12 +365,12 @@ def create_star_invoice(package_id: str, authorization: str | None = Header(defa
                 "SELECT COUNT(*) FROM plates WHERE owner_id=?",
                 (user["user_id"],)
             ).fetchone()[0]
-        pending = con.execute(
-            "SELECT legendary_spins_pending FROM users WHERE user_id=?",
-            (user["user_id"],)
-        ).fetchone()[0]
-        if count + int(pending or 0) >= MAX_COLLECTION_SIZE:
-            raise HTTPException(400, "Коллекция заполнена: сначала освободи место для нового номера.")
+            capacity = con.execute(
+                "SELECT inventory_slots, legendary_spins_pending FROM users WHERE user_id=?",
+                (user["user_id"],)
+            ).fetchone()
+        if count + int(capacity["legendary_spins_pending"] or 0) >= int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
+            raise HTTPException(400, "Коллекция заполнена: сначала освободи место или увеличь количество слотов.")
     if not BOT_TOKEN:
         raise HTTPException(503, "Оплата Stars временно недоступна")
     payload = json.dumps({
@@ -1509,7 +1549,7 @@ def me(authorization: str | None = Header(default=None)):
             "SELECT COUNT(*) n FROM market_transactions WHERE buyer_id=?", (uid,)
         ).fetchone()["n"]
         row = con.execute(
-            "SELECT last_free_spin_at, total_spins, bonus_spin_progress, bonus_spins_pending, legendary_spins_pending, xp, next_region_code FROM users WHERE user_id=?", (uid,)
+            "SELECT last_free_spin_at, total_spins, bonus_spin_progress, bonus_spins_pending, legendary_spins_pending, xp, next_region_code, inventory_slots FROM users WHERE user_id=?", (uid,)
         ).fetchone()
 
     level_info = player_level_info(row["xp"])
@@ -1517,7 +1557,7 @@ def me(authorization: str | None = Header(default=None)):
     return {
         "id": uid, "username": user["username"], "coins": user["coins"],
         "spins": user["spins"], "total_spins": row["total_spins"],
-        "collection_count": count, "created_at": user["created_at"],
+        "collection_count": count, "collection_limit": int(row["inventory_slots"] or DEFAULT_COLLECTION_SLOTS), "created_at": user["created_at"],
         "rarest_plate": dict(rarest) if rarest else None,
         "purchases_count": purchases, "sales_count": sales,
         **level_info,
@@ -1713,7 +1753,7 @@ def spin(free: bool = False, bonus: bool = False, legendary: bool = False, autho
 
         row = con.execute(
             """
-            SELECT coins, spins, last_free_spin_at, bonus_spins_pending, legendary_spins_pending, next_region_code
+            SELECT coins, spins, last_free_spin_at, bonus_spins_pending, legendary_spins_pending, next_region_code, inventory_slots
             FROM users WHERE user_id=?
             """,
             (uid,)
@@ -1723,11 +1763,11 @@ def spin(free: bool = False, bonus: bool = False, legendary: bool = False, autho
             "SELECT COUNT(*) FROM plates WHERE owner_id=?",
             (uid,)
         ).fetchone()[0]
-        if collection_size >= MAX_COLLECTION_SIZE:
+        if collection_size >= int(row["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
             con.rollback()
             raise HTTPException(
                 400,
-                "Коллекция заполнена: максимум 50 номеров. Продай номер, чтобы освободить место."
+                f"Коллекция заполнена: {collection_size} из {int(row['inventory_slots'] or DEFAULT_COLLECTION_SLOTS)} слотов. Продай номер или купи дополнительные слоты."
             )
 
         free_spin_ready = (
@@ -2095,9 +2135,12 @@ def buy_listing(
             "SELECT COUNT(*) FROM plates WHERE owner_id=?",
             (uid,)
         ).fetchone()[0]
-        if collection_size >= MAX_COLLECTION_SIZE:
+        capacity = con.execute(
+            "SELECT inventory_slots FROM users WHERE user_id=?", (uid,)
+        ).fetchone()[0]
+        if collection_size >= int(capacity or DEFAULT_COLLECTION_SLOTS):
             con.rollback()
-            raise HTTPException(400, "Коллекция заполнена: продай номер, чтобы освободить место.")
+            raise HTTPException(400, "Коллекция заполнена: освободи место или купи дополнительные слоты.")
 
         sold_plate = con.execute(
             "SELECT number, rarity FROM plates WHERE id=?",
@@ -2288,11 +2331,11 @@ def telegram_polling():
                                     "SELECT COUNT(*) FROM plates WHERE owner_id=?",
                                     (str(payload["user_id"]),)
                                 ).fetchone()[0]
-                            pending = con.execute(
-                            "SELECT legendary_spins_pending FROM users WHERE user_id=?",
-                            (str(payload["user_id"]),)
-                        ).fetchone()[0]
-                        valid = count + int(pending or 0) < MAX_COLLECTION_SIZE
+                                capacity = con.execute(
+                                    "SELECT inventory_slots, legendary_spins_pending FROM users WHERE user_id=?",
+                                    (str(payload["user_id"]),)
+                                ).fetchone()
+                            valid = count + int(capacity["legendary_spins_pending"] or 0) < int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS)
                     except Exception:
                         valid = False
                     telegram_request("answerPreCheckoutQuery", {
@@ -2333,7 +2376,10 @@ def telegram_polling():
                                             "SELECT COUNT(*) FROM plates WHERE owner_id=?",
                                             (uid,)
                                         ).fetchone()[0]
-                                        if collection_size >= MAX_COLLECTION_SIZE:
+                                        capacity = con.execute(
+                                            "SELECT inventory_slots FROM users WHERE user_id=?", (uid,)
+                                        ).fetchone()[0]
+                                        if collection_size >= int(capacity or DEFAULT_COLLECTION_SLOTS):
                                             con.execute(
                                                 "DELETE FROM star_payments WHERE telegram_charge_id=?",
                                                 (payment["telegram_payment_charge_id"],)

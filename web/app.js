@@ -777,7 +777,7 @@ function askMarketListing(plate) {
             <div class="price-keypad">
                 <div class="price-keypad-title">КАК ВЫСТАВИТЬ НОМЕР?</div>
                 <button type="button" class="price-keypad-submit" data-type="fixed">💰 ФИКСИРОВАННАЯ ЦЕНА</button>
-                <button type="button" class="price-keypad-submit" data-type="auction">🔨 АУКЦИОН · 24 ЧАСА БЕЗ СТАВОК</button>
+                <button type="button" class="price-keypad-submit" data-type="auction">🔨 АУКЦИОН</button>
                 <button type="button" class="keypad-cancel" data-cancel="1">ОТМЕНА</button>
             </div>`;
         overlay.addEventListener("click", event => {

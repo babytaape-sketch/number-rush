@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from workers import asgi, handler
 from js import fetch, Object
 from pyodide.ffi import to_js
+from plate_knowledge import analyze_standard_plate
 
 app = FastAPI(title="NUMBER RUSH API", docs_url=None, redoc_url=None)
 
@@ -1387,6 +1388,12 @@ STAR_PACKAGES = {
     "plate_legendary": {"type": "plate", "coins": 0, "rarity": "Legendary", "stars": 300, "title": "Легендарный номер"},
     "plate_mythic": {"type": "plate", "coins": 0, "rarity": "Legendary", "stars": 500, "title": "Легендарный номер"},
 }
+
+@app.get("/api/plate-analysis")
+async def plate_analysis(number: str, request: Request):
+    await current_user(request)
+    return analyze_standard_plate(number)
+
 
 @app.get("/api/shop")
 async def get_shop(request: Request):

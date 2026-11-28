@@ -1,0 +1,50 @@
+name: Cloudflare staging validation
+
+on:
+  push:
+    branches: [cloudflare-integration]
+  pull_request:
+    branches: [cloudflare-migration]
+    paths:
+      - "cloudflare/**"
+      - "wrangler.jsonc"
+      - "pyproject.toml"
+      - "tests/**"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v6
+      - name: Install project and development dependencies
+        run: uv sync --dev
+      - name: Compile Python Worker modules
+        run: uv run python -m compileall -q cloudflare
+      - name: Run unit and parity tests
+        run: uv run python -m unittest discover -s tests -v
+      - name: Verify Pywrangler is available
+        run: uv run pywrangler --help
+      - name: Boot local Worker and verify D1 migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv run pywrangler dev --ip 127.0.0.1 --port 8787 > /tmp/number-rush-worker.log 2>&1 &
+          worker_pid=$!
+          trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:8787/health > /tmp/number-rush-health.json; then
+              cat /tmp/number-rush-health.json
+              python -c 'import json; d=json.load(open("/tmp/number-rush-health.json")); assert d.get("ready") is True, d'
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/number-rush-worker.log
+          exit 1

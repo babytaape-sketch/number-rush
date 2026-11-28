@@ -3,7 +3,6 @@ import hashlib
 import hmac
 import json
 import time
-from urllib.parse import parse_qsl
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -11,6 +10,7 @@ from workers import asgi, handler
 from js import fetch, Object
 from pyodide.ffi import to_js
 from plate_knowledge import analyze_standard_plate
+from telegram_auth import validate_telegram_init_data
 
 app = FastAPI(title="NUMBER RUSH API", docs_url=None, redoc_url=None)
 
@@ -33,17 +33,7 @@ async def current_user(request):
     if not bot_token:
         raise HTTPException(503, "Telegram авторизация ещё не настроена на Cloudflare")
     try:
-        pairs = dict(parse_qsl(raw, keep_blank_values=True))
-        received_hash = pairs.pop("hash")
-        auth_date = int(pairs.get("auth_date", "0"))
-        if time.time() - auth_date > 86400 or auth_date > time.time() + 60:
-            raise ValueError("expired")
-        data_check = "\n".join(f"{k}={v}" for k, v in sorted(pairs.items()))
-        secret_key = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
-        expected = hmac.new(secret_key, data_check.encode(), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(expected, received_hash):
-            raise ValueError("signature")
-        tg_user = json.loads(pairs["user"])
+        tg_user = validate_telegram_init_data(raw, bot_token)
         uid = str(tg_user["id"])
     except Exception:
         raise HTTPException(401, "Некорректная или устаревшая авторизация Telegram")

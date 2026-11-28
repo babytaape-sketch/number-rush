@@ -19,4 +19,5 @@ py-modules = []
 dev = [
   "workers-py",
   "workers-runtime-sdk",
+  "python-dotenv",
 ]

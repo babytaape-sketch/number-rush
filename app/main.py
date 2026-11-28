@@ -2043,243 +2043,327 @@ def quick_sell_plate(
 # =========================================================
 
 
-@app.get("/api/market")
-def market(authorization: str | None = Header(default=None)):
-    user = current_user(authorization)
-    uid = user["user_id"]
+MARKET_AUCTION_WAIT_SECONDS = 24 * 60 * 60
+MARKET_AUCTION_SECONDS = 10 * 60
+MARKET_AUCTION_EXTENSION_SECONDS = 60
+MARKET_AUCTION_MIN_STEP_RATE = 0.05
 
-    with db() as con:
-        rows = con.execute(
-            """
-            SELECT
-                l.id AS listing_id,
-                l.seller_id,
-                l.price,
-                p.number,
-                p.rarity,
-                p.id AS plate_id
-            FROM listings l
-            JOIN plates p ON p.id=l.plate_id
-            ORDER BY l.id DESC
-            """
+
+def auction_min_step(price):
+    return max(1, int(price * MARKET_AUCTION_MIN_STEP_RATE + 0.999999))
+
+
+def auction_current_price(start_price, bids):
+    active = sorted(
+        [dict(row) for row in bids if int(row["is_active"])],
+        key=lambda item: (-int(item["max_bid"]), int(item["created_at"]), int(item["id"]))
+    )
+    if not active:
+        return int(start_price), None
+    if len(active) == 1:
+        return int(start_price), active[0]
+    leader, runner_up = active[0], active[1]
+    needed = int(runner_up["max_bid"]) + auction_min_step(int(runner_up["max_bid"]))
+    return min(int(leader["max_bid"]), max(int(start_price), needed)), leader
+
+
+def settle_due_market_listings(con, now=None):
+    now = int(now or time.time())
+    rows = con.execute("SELECT * FROM listings WHERE listing_type='auction'").fetchall()
+    for listing in rows:
+        bids = con.execute(
+            "SELECT * FROM auction_bids WHERE listing_id=? AND is_active=1",
+            (listing["id"],)
         ).fetchall()
+        if not bids:
+            expires_at = int(listing["auction_expires_at"] or (listing["created_at"] + MARKET_AUCTION_WAIT_SECONDS))
+            if expires_at <= now:
+                con.execute("DELETE FROM listings WHERE id=?", (listing["id"],))
+            continue
+        if not listing["auction_ends_at"] or int(listing["auction_ends_at"]) > now:
+            continue
 
-    result = []
-
-    for row in rows:
-        item = dict(row)
-        item["is_mine"] = item["seller_id"] == uid
-        item["rarity_ru"] = RARITY_NAMES.get(
-            item["rarity"],
-            item["rarity"]
-        )
-        item["tags"] = get_number_features(item["number"])
-        item["analysis"] = analyze_standard_plate(item["number"], item["rarity"])
-        result.append(item)
-
-    return result
-class ListingRequest(BaseModel):
-    plate_id: int
-    price: int
-
-
-
-@app.post("/api/market/list")
-def list_plate(
-    payload: ListingRequest,
-    authorization: str | None = Header(default=None)
-):
-    user = current_user(authorization)
-
-    if payload.price < 1 or payload.price > 10000000:
-        raise HTTPException(
-            400,
-            "Price must be between 1 and 10,000,000 coins"
-        )
-
-    with db() as con:
-        con.execute("BEGIN IMMEDIATE")
-
-        plate = con.execute(
-            """
-            SELECT id FROM plates
-            WHERE id=? AND owner_id=?
-            """,
-            (payload.plate_id, user["user_id"])
-        ).fetchone()
-
-        if not plate:
-            con.rollback()
-            raise HTTPException(
-                404,
-                "Plate not found in your collection"
-            )
-
-        try:
-            con.execute(
-                """
-                INSERT INTO listings
-                (plate_id, seller_id, price, created_at)
-                VALUES (?, ?, ?, ?)
-                """,
-                (
-                    payload.plate_id,
-                    user["user_id"],
-                    payload.price,
-                    int(time.time())
-                )
-            )
-
-            con.commit()
-
-        except sqlite3.IntegrityError:
-            con.rollback()
-            raise HTTPException(
-                409,
-                "This plate is already listed"
-            )
-
-    return {"ok": True}
-
-
-@app.post("/api/market/{listing_id}/buy")
-def buy_listing(
-    listing_id: int,
-    authorization: str | None = Header(default=None)
-):
-    user = current_user(authorization)
-    uid = user["user_id"]
-
-    with db() as con:
-        con.execute("BEGIN IMMEDIATE")
-
-        listing = con.execute(
-            "SELECT * FROM listings WHERE id=?",
-            (listing_id,)
-        ).fetchone()
-
-        if not listing:
-            con.rollback()
-            raise HTTPException(404, "Listing not found")
-
-        if listing["seller_id"] == uid:
-            con.rollback()
-            raise HTTPException(
-                400,
-                "You cannot buy your own listing"
-            )
-
-        collection_size = con.execute(
-            "SELECT COUNT(*) FROM plates WHERE owner_id=?",
-            (uid,)
-        ).fetchone()[0]
-        capacity = con.execute(
-            "SELECT inventory_slots, legendary_spins_pending FROM users WHERE user_id=?", (uid,)
-        ).fetchone()
-        if collection_size + int(capacity["legendary_spins_pending"] or 0) >= int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
-            con.rollback()
-            raise HTTPException(400, "Коллекция заполнена: освободи место или купи дополнительные слоты.")
-
-        sold_plate = con.execute(
-            "SELECT number, rarity FROM plates WHERE id=?",
-            (listing["plate_id"],)
-        ).fetchone()
-
-        buyer = con.execute(
-            "SELECT coins FROM users WHERE user_id=?",
-            (uid,)
-        ).fetchone()
-
-        if buyer["coins"] < listing["price"]:
-            con.rollback()
-            raise HTTPException(400, "Not enough coins")
-
-        con.execute(
-            "UPDATE users SET coins=coins-?, xp=xp+5 WHERE user_id=?",
-            (listing["price"], uid)
-        )
-
-        seller_payout = int(listing["price"] * (1 - MARKET_SELLER_FEE_RATE))
+        final_price, winner = auction_current_price(listing["price"], bids)
+        if not winner:
+            continue
+        # The leading bidder is the only one whose maximum is still reserved.
+        refund = max(0, int(winner["max_bid"]) - final_price)
+        if refund:
+            con.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (refund, winner["bidder_id"]))
+        seller_payout = int(final_price * (1 - MARKET_SELLER_FEE_RATE))
         con.execute(
             "UPDATE users SET coins=coins+?, xp=xp+15 WHERE user_id=?",
             (seller_payout, listing["seller_id"])
         )
-
-        con.execute(
-            "UPDATE plates SET owner_id=? WHERE id=?",
-            (uid, listing["plate_id"])
-        )
-
+        con.execute("UPDATE users SET xp=xp+5 WHERE user_id=?", (winner["bidder_id"],))
+        con.execute("UPDATE plates SET owner_id=? WHERE id=?", (winner["bidder_id"], listing["plate_id"]))
         con.execute(
             """INSERT INTO market_transactions
             (plate_id, buyer_id, seller_id, price, created_at)
             VALUES (?, ?, ?, ?, ?)""",
-            (listing["plate_id"], uid, listing["seller_id"],
-             listing["price"], int(time.time()))
+            (listing["plate_id"], winner["bidder_id"], listing["seller_id"], final_price, now)
         )
+        update_daily_task(con, listing["seller_id"], "sell_1", now)
+        con.execute("DELETE FROM listings WHERE id=?", (listing["id"],))
 
-        con.execute(
-            "DELETE FROM listings WHERE id=?",
-            (listing_id,)
-        )
-        update_daily_task(con, listing["seller_id"], "sell_1", int(time.time()))
 
-        con.commit()
-
-    if BOT_TOKEN and sold_plate:
+def auction_settlement_loop():
+    while True:
         try:
-            telegram_request("sendMessage", {
-                "chat_id": int(listing["seller_id"]),
-                "text": (
-                    "🎉 Твой номер продан на рынке!\n"
-                    f"Номер: {sold_plate['number']}\n"
-                    f"Редкость: {RARITY_NAMES.get(sold_plate['rarity'], sold_plate['rarity'])}\n"
-                    f"Цена продажи: {listing['price']:,} ₽\n"
-                    f"Комиссия рынка (5%): {listing['price'] - seller_payout:,} ₽\n"
-                    f"Получено: {seller_payout:,} ₽".replace(",", " ")
-                )
-            })
+            with db() as con:
+                con.execute("BEGIN IMMEDIATE")
+                settle_due_market_listings(con)
+                con.commit()
         except Exception as exc:
-            print(f"Market sale notification error: {exc}")
+            print(f"Auction settlement error: {exc}")
+        time.sleep(5)
 
-    return {"ok": True}
-    
-@app.post("/api/market/{listing_id}/cancel")
-def cancel_listing(
-    listing_id: int,
-    authorization: str | None = Header(default=None)
-):
+
+@app.get("/api/market")
+def market(authorization: str | None = Header(default=None)):
     user = current_user(authorization)
     uid = user["user_id"]
-
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
+        settle_due_market_listings(con)
+        rows = con.execute(
+            """SELECT l.*, p.number, p.rarity, p.id AS plate_id
+            FROM listings l JOIN plates p ON p.id=l.plate_id
+            ORDER BY l.id DESC"""
+        ).fetchall()
+        result = []
+        now = int(time.time())
+        for row in rows:
+            item = dict(row)
+            item["is_mine"] = item["seller_id"] == uid
+            item["rarity_ru"] = RARITY_NAMES.get(item["rarity"], item["rarity"])
+            item["tags"] = get_number_features(item["number"])
+            item["analysis"] = analyze_standard_plate(item["number"], item["rarity"])
+            is_auction = item["listing_type"] == "auction"
+            item["bid_count"] = int(con.execute(
+                "SELECT COUNT(*) FROM auction_bid_history WHERE listing_id=?", (item["id"],)
+            ).fetchone()[0]) if is_auction else 0
+            active_bids = con.execute(
+                "SELECT * FROM auction_bids WHERE listing_id=? AND is_active=1", (item["id"],)
+            ).fetchall() if is_auction else []
+            current_price, leader = auction_current_price(item["price"], active_bids) if is_auction else (item["price"], None)
+            item["current_price"] = current_price
+            item["price"] = current_price
+            item["auction_started"] = bool(item["auction_started_at"])
+            item["auction_seconds_left"] = max(
+                0,
+                int(item["auction_ends_at"] or 0) - now
+                if item["auction_started"]
+                else int(item["auction_expires_at"] or 0) - now
+            ) if is_auction else 0
+            item["my_is_leading"] = bool(leader and leader["bidder_id"] == uid)
+            my_bid = con.execute(
+                "SELECT max_bid, auto_bid FROM auction_bids WHERE listing_id=? AND bidder_id=? AND is_active=1",
+                (item["id"], uid)
+            ).fetchone() if is_auction else None
+            item["my_max_bid"] = int(my_bid["max_bid"]) if my_bid else None
+            item["my_auto_bid"] = bool(my_bid["auto_bid"]) if my_bid else False
+            result.append(item)
+        con.commit()
+    return result
 
-        listing = con.execute(
-            "SELECT * FROM listings WHERE id=?",
-            (listing_id,)
+
+class ListingRequest(BaseModel):
+    plate_id: int
+    price: int
+    listing_type: str = "fixed"
+
+
+class AuctionBidRequest(BaseModel):
+    max_bid: int
+    auto_bid: bool = True
+
+
+@app.post("/api/market/list")
+def list_plate(payload: ListingRequest, authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    if payload.price < 1 or payload.price > 10000000:
+        raise HTTPException(400, "Цена должна быть от 1 до 10 000 000 ₽.")
+    if payload.listing_type not in {"fixed", "auction"}:
+        raise HTTPException(400, "Неизвестный тип объявления.")
+    now = int(time.time())
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        plate = con.execute(
+            "SELECT id FROM plates WHERE id=? AND owner_id=?",
+            (payload.plate_id, user["user_id"])
         ).fetchone()
+        if not plate:
+            con.rollback()
+            raise HTTPException(404, "Номер не найден в коллекции.")
+        try:
+            con.execute(
+                """INSERT INTO listings
+                (plate_id, seller_id, price, created_at, listing_type, auction_expires_at)
+                VALUES (?, ?, ?, ?, ?, ?)""",
+                (payload.plate_id, user["user_id"], payload.price, now,
+                 payload.listing_type, now + MARKET_AUCTION_WAIT_SECONDS if payload.listing_type == "auction" else None)
+            )
+            con.commit()
+        except sqlite3.IntegrityError:
+            con.rollback()
+            raise HTTPException(409, "Этот номер уже выставлен на рынок.")
+    return {"ok": True, "listing_type": payload.listing_type}
 
+
+@app.post("/api/market/{listing_id}/bid")
+def bid_on_auction(listing_id: int, payload: AuctionBidRequest, authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    uid = user["user_id"]
+    if payload.max_bid < 1 or payload.max_bid > 10000000:
+        raise HTTPException(400, "Ставка должна быть от 1 до 10 000 000 ₽.")
+    now = int(time.time())
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        settle_due_market_listings(con, now)
+        listing = con.execute("SELECT * FROM listings WHERE id=?", (listing_id,)).fetchone()
+        if not listing or listing["listing_type"] != "auction":
+            con.rollback()
+            raise HTTPException(404, "Аукцион не найден или уже завершён.")
+        if listing["seller_id"] == uid:
+            con.rollback()
+            raise HTTPException(400, "Нельзя делать ставки на собственный номер.")
+        if listing["auction_ends_at"] and int(listing["auction_ends_at"]) <= now:
+            con.rollback()
+            raise HTTPException(400, "Время аукциона истекло.")
+        active = con.execute(
+            "SELECT * FROM auction_bids WHERE listing_id=? AND is_active=1", (listing_id,)
+        ).fetchall()
+        current_price, _ = auction_current_price(listing["price"], active)
+        minimum = int(listing["price"]) if not active else current_price + auction_min_step(current_price)
+        if payload.max_bid < minimum:
+            con.rollback()
+            raise HTTPException(400, f"Минимальная ставка — {minimum:,} ₽.".replace(",", " "))
+        existing = con.execute(
+            "SELECT * FROM auction_bids WHERE listing_id=? AND bidder_id=?", (listing_id, uid)
+        ).fetchone()
+        old_reserved = int(existing["max_bid"]) if existing and int(existing["is_active"]) else 0
+        delta = int(payload.max_bid) - old_reserved
+        balance = con.execute("SELECT coins FROM users WHERE user_id=?", (uid,)).fetchone()
+        if delta > int(balance["coins"]):
+            con.rollback()
+            raise HTTPException(400, "Недостаточно рублей для резервирования этой ставки.")
+        if delta > 0:
+            con.execute("UPDATE users SET coins=coins-? WHERE user_id=?", (delta, uid))
+        elif delta < 0:
+            con.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (-delta, uid))
+        if existing:
+            con.execute(
+                "UPDATE auction_bids SET max_bid=?, created_at=?, is_active=1, auto_bid=? WHERE id=?",
+                (payload.max_bid, now, int(payload.auto_bid), existing["id"])
+            )
+        else:
+            con.execute(
+                """INSERT INTO auction_bids
+                (listing_id, bidder_id, max_bid, created_at, is_active, auto_bid)
+                VALUES (?, ?, ?, ?, 1, ?)""",
+                (listing_id, uid, payload.max_bid, now, int(payload.auto_bid))
+            )
+        con.execute(
+            """INSERT INTO auction_bid_history (listing_id, bidder_id, amount, is_auto, created_at)
+            VALUES (?, ?, ?, ?, ?)""",
+            (listing_id, uid, payload.max_bid, int(payload.auto_bid), now)
+        )
+        active = con.execute(
+            "SELECT * FROM auction_bids WHERE listing_id=? AND is_active=1", (listing_id,)
+        ).fetchall()
+        current_price, leader = auction_current_price(listing["price"], active)
+        for bid in active:
+            if leader and bid["bidder_id"] != leader["bidder_id"]:
+                con.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (bid["max_bid"], bid["bidder_id"]))
+                con.execute("UPDATE auction_bids SET is_active=0 WHERE id=?", (bid["id"],))
+        if not listing["auction_started_at"]:
+            con.execute(
+                "UPDATE listings SET auction_started_at=?, auction_ends_at=? WHERE id=?",
+                (now, now + MARKET_AUCTION_SECONDS, listing_id)
+            )
+            seconds_left = MARKET_AUCTION_SECONDS
+        else:
+            seconds_left = max(0, int(listing["auction_ends_at"] or 0) - now)
+            if seconds_left < MARKET_AUCTION_EXTENSION_SECONDS:
+                con.execute(
+                    "UPDATE listings SET auction_ends_at=? WHERE id=?",
+                    (now + MARKET_AUCTION_EXTENSION_SECONDS, listing_id)
+                )
+                seconds_left = MARKET_AUCTION_EXTENSION_SECONDS
+        con.commit()
+    return {
+        "ok": True,
+        "current_price": current_price,
+        "minimum_next_bid": current_price + auction_min_step(current_price),
+        "seconds_left": seconds_left,
+        "auto_bid": payload.auto_bid
+    }
+
+
+@app.post("/api/market/{listing_id}/buy")
+def buy_listing(listing_id: int, authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    uid = user["user_id"]
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        listing = con.execute("SELECT * FROM listings WHERE id=?", (listing_id,)).fetchone()
         if not listing:
             con.rollback()
-            raise HTTPException(404, "Listing not found")
-
-        if listing["seller_id"] != uid:
+            raise HTTPException(404, "Предложение не найдено.")
+        if listing["listing_type"] == "auction":
             con.rollback()
-            raise HTTPException(
-                403,
-                "You can cancel only your own listing"
-            )
-
+            raise HTTPException(400, "Этот номер продаётся через аукцион — сделай ставку.")
+        if listing["seller_id"] == uid:
+            con.rollback()
+            raise HTTPException(400, "Нельзя купить собственное объявление.")
+        collection_size = con.execute("SELECT COUNT(*) FROM plates WHERE owner_id=?", (uid,)).fetchone()[0]
+        capacity = con.execute("SELECT inventory_slots, legendary_spins_pending FROM users WHERE user_id=?", (uid,)).fetchone()
+        if collection_size + int(capacity["legendary_spins_pending"] or 0) >= int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
+            con.rollback()
+            raise HTTPException(400, "Коллекция заполнена: освободи место или купи дополнительные слоты.")
+        sold_plate = con.execute("SELECT number, rarity FROM plates WHERE id=?", (listing["plate_id"],)).fetchone()
+        buyer = con.execute("SELECT coins FROM users WHERE user_id=?", (uid,)).fetchone()
+        if buyer["coins"] < listing["price"]:
+            con.rollback()
+            raise HTTPException(400, "Недостаточно рублей.")
+        con.execute("UPDATE users SET coins=coins-?, xp=xp+5 WHERE user_id=?", (listing["price"], uid))
+        seller_payout = int(listing["price"] * (1 - MARKET_SELLER_FEE_RATE))
+        con.execute("UPDATE users SET coins=coins+?, xp=xp+15 WHERE user_id=?", (seller_payout, listing["seller_id"]))
+        con.execute("UPDATE plates SET owner_id=? WHERE id=?", (uid, listing["plate_id"]))
         con.execute(
-            "DELETE FROM listings WHERE id=?",
-            (listing_id,)
+            """INSERT INTO market_transactions (plate_id, buyer_id, seller_id, price, created_at)
+            VALUES (?, ?, ?, ?, ?)""",
+            (listing["plate_id"], uid, listing["seller_id"], listing["price"], int(time.time()))
         )
-
+        con.execute("DELETE FROM listings WHERE id=?", (listing_id,))
+        update_daily_task(con, listing["seller_id"], "sell_1", int(time.time()))
         con.commit()
-
     return {"ok": True}
 
+
+@app.post("/api/market/{listing_id}/cancel")
+def cancel_listing(listing_id: int, authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        listing = con.execute("SELECT * FROM listings WHERE id=?", (listing_id,)).fetchone()
+        if not listing:
+            con.rollback()
+            raise HTTPException(404, "Объявление не найдено.")
+        if listing["seller_id"] != user["user_id"]:
+            con.rollback()
+            raise HTTPException(403, "Можно снять только своё объявление.")
+        if listing["listing_type"] == "auction":
+            has_bids = con.execute(
+                "SELECT 1 FROM auction_bid_history WHERE listing_id=? LIMIT 1", (listing_id,)
+            ).fetchone()
+            if has_bids:
+                con.rollback()
+                raise HTTPException(400, "Аукцион нельзя отменить после первой ставки.")
+        con.execute("DELETE FROM listings WHERE id=?", (listing_id,))
+        con.commit()
+    return {"ok": True}
 
 
 # =========================================================

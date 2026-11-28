@@ -2097,7 +2097,7 @@ def settle_due_market_listings(con, now=None):
     rows = con.execute("SELECT * FROM listings WHERE listing_type='auction'").fetchall()
     for listing in rows:
         bids = con.execute(
-            "SELECT * FROM auction_bids WHERE listing_id=? AND is_active=1",
+            "SELECT * FROM auction_bids WHERE listing_id=?",
             (listing["id"],)
         ).fetchall()
         if not bids:
@@ -2174,7 +2174,7 @@ def market(authorization: str | None = Header(default=None)):
                 "SELECT COUNT(*) FROM auction_bid_history WHERE listing_id=?", (item["id"],)
             ).fetchone()[0]) if is_auction else 0
             active_bids = con.execute(
-                "SELECT * FROM auction_bids WHERE listing_id=? AND is_active=1", (item["id"],)
+                "SELECT * FROM auction_bids WHERE listing_id=?", (item["id"],)
             ).fetchall() if is_auction else []
             start_price = int(item.get("auction_start_price") or item["price"])
             current_price, leader = auction_current_price(start_price, active_bids) if is_auction else (item["price"], None)
@@ -2271,11 +2271,11 @@ def bid_on_auction(listing_id: int, payload: AuctionBidRequest, authorization: s
         if listing["auction_ends_at"] and int(listing["auction_ends_at"]) <= now:
             con.rollback()
             raise HTTPException(400, "Время аукциона истекло.")
-        active = con.execute(
-            "SELECT * FROM auction_bids WHERE listing_id=? AND is_active=1", (listing_id,)
+        all_bids = con.execute(
+            "SELECT * FROM auction_bids WHERE listing_id=?", (listing_id,)
         ).fetchall()
         start_price = int(listing["auction_start_price"] or listing["price"])
-        current_price, current_leader = auction_current_price(start_price, active)
+        current_price, current_leader = auction_current_price(start_price, all_bids)
         existing = con.execute(
             "SELECT * FROM auction_bids WHERE listing_id=? AND bidder_id=?", (listing_id, uid)
         ).fetchone()

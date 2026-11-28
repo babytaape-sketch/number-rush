@@ -8,6 +8,8 @@ from urllib.parse import parse_qsl
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from workers import asgi, handler
+from js import fetch, Object
+from pyodide.ffi import to_js
 
 app = FastAPI(title="NUMBER RUSH API", docs_url=None, redoc_url=None)
 
@@ -66,6 +68,65 @@ def level_info(xp):
     titles = [(1, "Новичок"), (5, "Любитель номеров"), (10, "Коллекционер"), (15, "Знаток дорог"), (20, "Эксперт"), (30, "Мастер номеров"), (40, "Ветеран"), (50, "Легенда NUMBER RUSH")]
     title = max((item for item in titles if level >= item[0]), key=lambda item: item[0])[1]
     return {"level": level, "title": title, "xp": xp, "level_xp": xp-floor, "next_level_xp": ceiling-floor if level < 100 else 0, "xp_to_next": max(0, ceiling-xp) if level < 100 else 0, "progress_percent": min(100, int((xp-floor)*100/max(1, ceiling-floor))) if level < 100 else 100}
+
+
+async def telegram_api(env, method, payload):
+    token = getattr(env, "BOT_TOKEN", None)
+    if not token:
+        return None
+    options = to_js({
+        "method": "POST",
+        "headers": {"Content-Type": "application/json"},
+        "body": json.dumps(payload, ensure_ascii=False)
+    }, dict_converter=Object.fromEntries)
+    response = await fetch(f"https://api.telegram.org/bot{token}/{method}", options)
+    raw = await response.text()
+    try:
+        data = json.loads(raw)
+    except Exception:
+        data = {"ok": False, "description": "Telegram вернул некорректный JSON"}
+    if not response.ok or not data.get("ok"):
+        print(f"Telegram {method} failed: HTTP {response.status}, {data.get('description', 'unknown error')}")
+        return None
+    return data
+
+
+async def deliver_market_notifications(env):
+    token = getattr(env, "BOT_TOKEN", None)
+    if not token:
+        return
+    database = env.DB
+    now = int(time.time())
+    pending = await database.prepare("""SELECT n.id,n.user_id,n.message,u.telegram_chat_id
+        FROM market_notifications n JOIN users u ON u.user_id=n.user_id
+        WHERE n.delivered_at IS NULL AND u.telegram_chat_id IS NOT NULL
+          AND (n.claimed_at IS NULL OR n.claimed_at<?)
+        ORDER BY n.id LIMIT 25""").bind(now-300).all()
+    for item in pending.results:
+        claim = await database.prepare("""UPDATE market_notifications SET claimed_at=?
+            WHERE id=? AND delivered_at IS NULL
+              AND (claimed_at IS NULL OR claimed_at<?)""").bind(now,item["id"],now-300).run()
+        if int((claim.meta or {}).get("changes",0)) != 1:
+            continue
+        result = None
+        try:
+            result = await telegram_api(env,"sendMessage",{
+                "chat_id":item["telegram_chat_id"],
+                "text":item["message"],
+                "reply_markup":{"inline_keyboard":[[{
+                    "text":"🎮 Открыть NUMBER RUSH",
+                    "web_app":{"url":"https://number-rush-5jne.onrender.com"}
+                }]]}
+            })
+        except Exception as exc:
+            print(f"Market notification error for queue item {item['id']}: {exc}")
+        if result:
+            await database.prepare("""UPDATE market_notifications
+                SET delivered_at=?,claimed_at=NULL WHERE id=? AND claimed_at=? AND delivered_at IS NULL""").bind(
+                    now,item["id"],now).run()
+        else:
+            await database.prepare("""UPDATE market_notifications SET claimed_at=NULL
+                WHERE id=? AND claimed_at=? AND delivered_at IS NULL""").bind(item["id"],now).run()
 
 
 @app.get("/health")
@@ -1381,12 +1442,52 @@ async def frontend(path: str, request: Request):
     return Response(content=await upstream.bytes(), status_code=upstream.status, headers=upstream.headers)
 
 
+@app.post("/telegram/webhook")
+async def telegram_webhook(request: Request):
+    env = request.scope["env"]
+    expected_secret = getattr(env, "TELEGRAM_WEBHOOK_SECRET", None)
+    received_secret = request.headers.get("x-telegram-bot-api-secret-token", "")
+    if not expected_secret or not hmac.compare_digest(str(expected_secret),received_secret):
+        raise HTTPException(403,"Forbidden")
+    try:
+        update = await request.json()
+    except Exception:
+        raise HTTPException(400,"Некорректное обновление Telegram")
+    message = update.get("message") or update.get("edited_message")
+    if not message or not str(message.get("text","")).startswith("/start"):
+        return {"ok":True}
+    sender = message.get("from") or {}
+    chat = message.get("chat") or {}
+    user_id = sender.get("id")
+    chat_id = chat.get("id")
+    if not user_id or not chat_id:
+        return {"ok":True}
+    username = sender.get("username") or sender.get("first_name") or "Player"
+    now = int(time.time())
+    database = env.DB
+    await database.prepare("""INSERT OR IGNORE INTO users
+        (user_id,username,coins,spins,created_at) VALUES (?,?,1000,0,?)""").bind(
+            str(user_id),str(username),now).run()
+    await database.prepare("UPDATE users SET telegram_chat_id=?,username=? WHERE user_id=?").bind(
+        str(chat_id),str(username),str(user_id)).run()
+    await telegram_api(env,"sendMessage",{
+        "chat_id":chat_id,
+        "text":"Добро пожаловать в NUMBER RUSH! Нажми кнопку ниже, чтобы открыть игру.",
+        "reply_markup":{"inline_keyboard":[[{
+            "text":"🎮 Играть в NUMBER RUSH",
+            "web_app":{"url":"https://number-rush-5jne.onrender.com"}
+        }]]}
+    })
+    return {"ok":True}
+
+
 @handler
 async def on_scheduled(event, env, ctx):
     class ScheduledRequest:
         scope = {"env": env}
 
     await settle_due_auctions(ScheduledRequest())
+    await deliver_market_notifications(env)
 
 
 Default = asgi.entrypoint(app)

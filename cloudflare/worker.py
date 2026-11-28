@@ -1096,6 +1096,55 @@ async def claim_rescue_fund(request: Request):
     return {"ok": True, "coins_added": 1000, "cooldown_seconds": 180}
 
 
+
+STAR_PACKAGES = {
+    "coins_5000": {"type": "coins", "coins": 50000, "stars": 25, "title": "50 000 рублей"},
+    "coins_12000": {"type": "coins", "coins": 120000, "stars": 50, "title": "120 000 рублей"},
+    "coins_35000": {"type": "coins", "coins": 350000, "stars": 100, "title": "350 000 рублей"},
+    "plate_legendary": {"type": "plate", "coins": 0, "rarity": "Legendary", "stars": 300, "title": "Легендарный номер"},
+    "plate_mythic": {"type": "plate", "coins": 0, "rarity": "Legendary", "stars": 500, "title": "Легендарный номер"},
+}
+
+@app.get("/api/shop")
+async def get_shop(request: Request):
+    await current_user(request)
+    return [{"id": key, **value} for key, value in STAR_PACKAGES.items() if key != "plate_mythic"]
+
+
+@app.get("/api/player/{player_id}")
+async def get_public_player(player_id: str, request: Request):
+    await current_user(request)
+    database = db(request)
+    player = await database.prepare("""SELECT user_id,username,photo_url,coins,total_spins,
+        COALESCE(xp,0) AS xp,created_at,rare_plates,inventory_slots
+        FROM users WHERE user_id=?""").bind(player_id).first()
+    if not player:
+        raise HTTPException(404, "Игрок не найден")
+    collection_count = await database.prepare("SELECT COUNT(*) AS n FROM plates WHERE owner_id=?").bind(player_id).first()
+    rarity_rows = await database.prepare("SELECT rarity,COUNT(*) AS amount FROM plates WHERE owner_id=? GROUP BY rarity").bind(player_id).all()
+    sales = await database.prepare("""SELECT COUNT(*) AS amount,COALESCE(SUM(price),0) AS total
+        FROM market_transactions WHERE seller_id=?""").bind(player_id).first()
+    purchases = await database.prepare("""SELECT COUNT(*) AS amount,COALESCE(SUM(price),0) AS total
+        FROM market_transactions WHERE buyer_id=?""").bind(player_id).first()
+    best = await database.prepare("""SELECT number,rarity FROM plates WHERE owner_id=?
+        ORDER BY CASE rarity WHEN 'Mythic' THEN 5 WHEN 'Legendary' THEN 5
+        WHEN 'Epic' THEN 4 WHEN 'Rare' THEN 3 WHEN 'Uncommon' THEN 2 ELSE 1 END DESC,
+        id DESC LIMIT 1""").bind(player_id).first()
+    return {
+        "username": player["username"], "avatar_url": player.get("photo_url"),
+        "coins": int(player.get("coins") or 0), "total_spins": int(player.get("total_spins") or 0),
+        "rare_plates": int(player.get("rare_plates") or 0), "collection_count": int(collection_count["n"]),
+        "collection_limit": int(player.get("inventory_slots") or DEFAULT_COLLECTION_SLOTS),
+        "created_at": int(player.get("created_at") or 0),
+        "rarities": {r["rarity"]: int(r["amount"]) for r in rarity_rows.results},
+        "sales_count": int(sales["amount"]), "sales_total": int(sales["total"]),
+        "purchases_count": int(purchases["amount"]), "purchases_total": int(purchases["total"]),
+        "best_plate": {"number": best["number"], "rarity": best["rarity"],
+            "rarity_ru": RARITY_RU.get(best["rarity"], best["rarity"])} if best else None,
+        **level_info(player.get("xp", 0))
+    }
+
+
 @app.get("/progress")
 async def progress():
     return HTMLResponse(PROGRESS_HTML)

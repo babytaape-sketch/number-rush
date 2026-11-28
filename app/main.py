@@ -2249,12 +2249,18 @@ def list_plate(payload: ListingRequest, authorization: str | None = Header(defau
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
         plate = con.execute(
-            "SELECT id FROM plates WHERE id=? AND owner_id=?",
+            "SELECT id, number, rarity FROM plates WHERE id=? AND owner_id=?",
             (payload.plate_id, user["user_id"])
         ).fetchone()
         if not plate:
             con.rollback()
             raise HTTPException(404, "Номер не найден в коллекции.")
+        if payload.listing_type == "auction":
+            estimated_value = calculate_plate_value(plate["number"], plate["rarity"])
+            minimum_auction_price = max(100, int(math.ceil(estimated_value * 0.5 / 50) * 50))
+            if payload.price < minimum_auction_price:
+                con.rollback()
+                raise HTTPException(400, f"Минимальная стартовая цена для этого номера — {minimum_auction_price:,} ₽.".replace(",", " "))
         try:
             con.execute(
                 """INSERT INTO listings
@@ -2275,8 +2281,8 @@ def list_plate(payload: ListingRequest, authorization: str | None = Header(defau
 def bid_on_auction(listing_id: int, payload: AuctionBidRequest, authorization: str | None = Header(default=None)):
     user = current_user(authorization)
     uid = user["user_id"]
-    if payload.max_bid < 1 or payload.max_bid > 10000000:
-        raise HTTPException(400, "Ставка должна быть от 1 до 10 000 000 ₽.")
+    if payload.max_bid < 1 or payload.max_bid > 10000000000:
+        raise HTTPException(400, "Ставка должна быть от 1 до 10 000 000 000 ₽.")
     now = int(time.time())
     with db() as con:
         con.execute("BEGIN IMMEDIATE")

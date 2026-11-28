@@ -711,7 +711,9 @@ async function marketAction(action, listingId) {
     }
 }
 
-function askMarketListing() {
+function askMarketListing(plate) {
+    const estimatedValue = Number(plate?.market_value || 0);
+    const minAuctionPrice = Math.max(100, Math.ceil(estimatedValue * 0.5 / 50) * 50);
     return new Promise(resolve => {
         let value = "";
         let listingType = "fixed";
@@ -725,6 +727,7 @@ function askMarketListing() {
             overlay.innerHTML = `
                 <div class="price-keypad">
                     <div class="price-keypad-title">${listingType === "auction" ? "СТАРТОВАЯ ЦЕНА АУКЦИОНА" : "ЦЕНА НОМЕРА"}</div>
+                    ${listingType === "auction" ? `<p class="auction-bid-note">Минимальная цена для этого номера: <strong>${formatRubles(minAuctionPrice)}</strong> (50% оценки ${formatRubles(estimatedValue)}). Это правило действует и для легендарных номеров.</p>` : ""}
                     <div class="price-keypad-display">${formatRubles(0)}</div>
                     <div class="price-keypad-grid">
                         ${[1,2,3,4,5,6,7,8,9].map(n => `<button type="button" data-digit="${n}">${n}</button>`).join("")}
@@ -764,7 +767,7 @@ function askMarketListing() {
             }
             if (event.target.closest("[data-submit]")) {
                 const price = Number(value);
-                if (Number.isInteger(price) && price >= 1 && price <= 10000000) {
+                if (Number.isInteger(price) && price >= (listingType === "auction" ? minAuctionPrice : 1) && price <= 10000000) {
                     finish({ price, listing_type: listingType });
                 }
             }
@@ -788,7 +791,7 @@ async function askAuctionBid(listingId, autoBid) {
                 <div class="price-keypad-title" id="auction-bid-title">${autoBid ? "АВТОСТАВКА" : "СЛЕДУЮЩАЯ СТАВКА"}</div>
                 <p class="auction-bid-note">${autoBid ? "Укажи максимальную сумму. Система будет автоматически повышать твою ставку минимальным шагом 5%, не превышая лимит." : "Укажи сумму своей ставки. Если тебя перебьют, зарезервированные деньги сразу вернутся на баланс."}</p>
                 <label class="auction-bid-label" for="auction-bid-amount">Сумма, ₽ · минимум ${formatRubles(minBid)}</label>
-                <input id="auction-bid-amount" class="auction-bid-input" type="number" inputmode="numeric" min="${minBid}" max="10000000" step="1" value="${minBid}">
+                <input id="auction-bid-amount" class="auction-bid-input" type="number" inputmode="numeric" min="${minBid}" max="10000000000" step="1" value="${minBid}">
                 <button type="button" class="price-keypad-submit" data-submit-auction-bid="1">ПОДТВЕРДИТЬ СТАВКУ</button>
                 <button type="button" class="keypad-cancel" data-cancel-auction-bid="1">ОТМЕНА</button>
             </section>`;
@@ -807,7 +810,7 @@ async function askAuctionBid(listingId, autoBid) {
     });
     if (entered === null) return;
     const amount = Number(entered);
-    if (!Number.isSafeInteger(amount) || amount < minBid || amount > 10000000) {
+    if (!Number.isSafeInteger(amount) || amount < minBid || amount > 10000000000) {
         alert("Укажи корректную сумму не меньше минимальной ставки.");
         return;
     }
@@ -823,7 +826,9 @@ async function askAuctionBid(listingId, autoBid) {
 }
 
 async function listPlate(plateId) {
-    const listing = await askMarketListing();
+    const plate = collectionCache.find(item => Number(item.id) === Number(plateId));
+    if (!plate) return;
+    const listing = await askMarketListing(plate);
     if (!listing) return;
     try {
         await api("/api/market/list", {

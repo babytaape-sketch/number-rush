@@ -343,9 +343,14 @@ async def bid_on_auction(listing_id: int, request: Request):
     uid = str(user["user_id"])
     try:
         payload = await request.json()
+        if not isinstance(payload, dict):
+            raise HTTPException(400, "Некорректная ставка.")
         max_bid = int(payload.get("max_bid", 0))
-        auto_bid = bool(payload.get("auto_bid", True))
-    except (TypeError, ValueError):
+        auto_bid_value = payload.get("auto_bid", True)
+        if not isinstance(auto_bid_value, bool):
+            raise HTTPException(400, "Параметр автоставки должен быть логическим значением.")
+        auto_bid = auto_bid_value
+    except (TypeError, ValueError, AttributeError):
         raise HTTPException(400, "Некорректная ставка.")
     if not 1 <= max_bid <= 10000000000:
         raise HTTPException(400, "Ставка должна быть от 1 до 10 000 000 000 ₽.")

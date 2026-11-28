@@ -4189,3 +4189,9 @@ header { margin-bottom: 8px; }
 .market-auction-item .market-price .market-action { min-height:34px; }
 .market-auction-item .market-price .market-action + .market-action { border-color:rgba(222,181,91,.38); background:rgba(222,181,91,.09); color:#f0d18a; }
 .market-auction-item .market-action:disabled { opacity:.4; cursor:not-allowed; }
+
+.auction-bid-modal { display:grid; gap:11px; }
+.auction-bid-note { margin:0; color:var(--muted,#91a0b5); font-size:12px; line-height:1.45; text-align:center; }
+.auction-bid-label { color:#d7b76e; font-size:10px; font-weight:900; letter-spacing:.5px; }
+.auction-bid-input { width:100%; min-height:48px; box-sizing:border-box; padding:0 13px; border:1px solid rgba(215,183,110,.48); border-radius:11px; outline:none; background:#0c1622; color:#f5f2e9; font:inherit; font-size:18px; font-weight:900; text-align:center; }
+.auction-bid-input:focus { border-color:#f0cf80; box-shadow:0 0 0 3px rgba(215,183,110,.13); }

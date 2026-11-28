@@ -82,10 +82,12 @@ def db():
     return con
 
 def reserved_auction_slots(con, user_id):
+    # Only the current leader reserves a collection slot.
     return int(con.execute(
         """SELECT COUNT(*) FROM auction_bids b
         JOIN listings l ON l.id=b.listing_id
-        WHERE b.bidder_id=? AND b.is_active=1 AND l.listing_type='auction'""",
+        WHERE b.bidder_id=? AND b.is_active=1 AND b.reserved=1
+          AND l.listing_type='auction'""",
         (str(user_id),)
     ).fetchone()[0])
 
@@ -141,6 +143,7 @@ def init_db():
             created_at INTEGER NOT NULL,
             is_active INTEGER NOT NULL DEFAULT 1,
             auto_bid INTEGER NOT NULL DEFAULT 1,
+            reserved INTEGER NOT NULL DEFAULT 1,
             UNIQUE(listing_id, bidder_id)
         );
 
@@ -253,6 +256,9 @@ with db() as con:
     if "auction_start_price" not in listing_columns:
         con.execute("ALTER TABLE listings ADD COLUMN auction_start_price INTEGER")
         con.execute("UPDATE listings SET auction_start_price=price WHERE listing_type='auction'")
+    bid_columns = [row["name"] for row in con.execute("PRAGMA table_info(auction_bids)").fetchall()]
+    if "reserved" not in bid_columns:
+        con.execute("ALTER TABLE auction_bids ADD COLUMN reserved INTEGER NOT NULL DEFAULT 1")
 
     con.execute("""CREATE TABLE IF NOT EXISTS app_migrations (migration_id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)""")
     inventory_migration = "backfill_inventory_slots_for_existing_collections_v1"
@@ -2106,9 +2112,11 @@ def settle_due_market_listings(con, now=None):
         final_price, winner = auction_current_price(start_price, bids)
         if not winner:
             continue
-        # Возвращаем резерв всем участникам; победитель платит только итоговую цену.
+        # Возвращаем оставшиеся резервы; победитель платит только итоговую цену.
         for bid in bids:
-            refund = int(bid["max_bid"]) - (final_price if bid["bidder_id"] == winner["bidder_id"] else 0)
+            refund = int(bid["max_bid"]) if int(bid["reserved"]) else 0
+            if bid["bidder_id"] == winner["bidder_id"] and int(bid["reserved"]):
+                refund = max(0, int(bid["max_bid"]) - final_price)
             if refund > 0:
                 con.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (refund, bid["bidder_id"]))
         seller_payout = int(final_price * (1 - MARKET_SELLER_FEE_RATE))
@@ -2279,12 +2287,12 @@ def bid_on_auction(listing_id: int, payload: AuctionBidRequest, authorization: s
             raise HTTPException(400, f"Минимальная ставка — {minimum:,} ₽.".replace(",", " "))
         collection_size = con.execute("SELECT COUNT(*) FROM plates WHERE owner_id=?", (uid,)).fetchone()[0]
         capacity = con.execute("SELECT inventory_slots, legendary_spins_pending FROM users WHERE user_id=?", (uid,)).fetchone()
-        own_reserved_slot = bool(existing and int(existing["is_active"]))
+        own_reserved_slot = bool(existing and int(existing["is_active"]) and int(existing["reserved"]))
         reservations_excluding_this = reserved_auction_slots(con, uid) - (1 if own_reserved_slot else 0)
         if collection_size + int(capacity["legendary_spins_pending"] or 0) + reservations_excluding_this >= int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
             con.rollback()
             raise HTTPException(400, "Не хватает свободного места в коллекции для участия в аукционе.")
-        old_reserved = int(existing["max_bid"]) if existing and int(existing["is_active"]) else 0
+        old_reserved = int(existing["max_bid"]) if existing and int(existing["is_active"]) and int(existing["reserved"]) else 0
         delta = int(payload.max_bid) - old_reserved
         balance = con.execute("SELECT coins FROM users WHERE user_id=?", (uid,)).fetchone()
         if delta > int(balance["coins"]):
@@ -2296,14 +2304,14 @@ def bid_on_auction(listing_id: int, payload: AuctionBidRequest, authorization: s
             con.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (-delta, uid))
         if existing:
             con.execute(
-                "UPDATE auction_bids SET max_bid=?, created_at=?, is_active=1, auto_bid=? WHERE id=?",
+                "UPDATE auction_bids SET max_bid=?, created_at=?, is_active=1, auto_bid=?, reserved=1 WHERE id=?",
                 (payload.max_bid, now, int(payload.auto_bid), existing["id"])
             )
         else:
             con.execute(
                 """INSERT INTO auction_bids
-                (listing_id, bidder_id, max_bid, created_at, is_active, auto_bid)
-                VALUES (?, ?, ?, ?, 1, ?)""",
+                (listing_id, bidder_id, max_bid, created_at, is_active, auto_bid, reserved)
+                VALUES (?, ?, ?, ?, 1, ?, 1)""",
                 (listing_id, uid, payload.max_bid, now, int(payload.auto_bid))
             )
         history_cursor = con.execute(
@@ -2315,6 +2323,12 @@ def bid_on_auction(listing_id: int, payload: AuctionBidRequest, authorization: s
             "SELECT * FROM auction_bids WHERE listing_id=? AND is_active=1", (listing_id,)
         ).fetchall()
         current_price, leader = auction_current_price(start_price, active)
+        # Release escrow for outbid players immediately, retaining their proxy cap
+        # only to calculate the next automatic price step.
+        for bid in active:
+            if leader and bid["bidder_id"] != leader["bidder_id"] and int(bid["reserved"]):
+                con.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (bid["max_bid"], bid["bidder_id"]))
+                con.execute("UPDATE auction_bids SET reserved=0 WHERE id=?", (bid["id"],))
         con.execute("UPDATE auction_bid_history SET amount=? WHERE id=?", (current_price, history_cursor.lastrowid))
         if not listing["auction_started_at"]:
             con.execute(

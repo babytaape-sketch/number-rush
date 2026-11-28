@@ -459,6 +459,7 @@ let freeSpinTimer = null;
 let freeSpinSeconds = 0;
 let bonusSpinProgress = 0;
 let bonusSpinsPending = 0;
+let legendarySpinsPending = 0;
 let currentCoins = 0;
 let rescueFundSeconds = 0;
 let rescueFundEligible = false;
@@ -499,11 +500,13 @@ let spinInProgress = false;
 function updateSpinAvailability() {
     const button = $("spin");
     if (!button) return;
+    const legendaryReady = legendarySpinsPending > 0;
     const insufficient = currentCoins < 1000;
-    button.disabled = spinInProgress || insufficient;
-    button.innerHTML = insufficient
-        ? "1 СПИН — 1 000₽"
-        : 'ГЕНЕРИРОВАТЬ <span>↗</span>';
+    button.classList.toggle("is-legendary-ready", legendaryReady);
+    button.disabled = spinInProgress || (!legendaryReady && insufficient);
+    button.innerHTML = legendaryReady
+        ? '<span class="legendary-spin-spark">✦</span><span class="legendary-spin-copy"><b>ЛЕГЕНДАРНЫЙ СПИН</b><small>НАЖМИ, ЧТОБЫ ЗАПУСТИТЬ</small></span><span class="legendary-spin-arrow">↗</span>'
+        : insufficient ? "1 СПИН — 1 000₽" : 'ГЕНЕРИРОВАТЬ <span>↗</span>';
 }
 
 function updateFreeSpinTimer() {
@@ -1292,58 +1295,28 @@ async function purchaseRegionChoice(button) {
 
 async function purchaseLegendaryForTest(button) {
     if (!button || button.disabled || spinInProgress) return;
-    if (collectionCache.length >= 50) {
+    if (collectionCache.length + legendarySpinsPending >= 50) {
         showCollectionFullModal();
         return;
     }
-
-    document.querySelectorAll(".plate-details-overlay:not(.collection-full-overlay)").forEach(overlay => overlay.remove());
-    const previousRarity = $("rarity");
-    if (previousRarity) {
-        previousRarity.textContent = "";
-        previousRarity.style.color = "";
-        previousRarity.classList.remove(
-            "rarity-reveal-common", "rarity-reveal-uncommon", "rarity-reveal-rare",
-            "rarity-reveal-epic", "rarity-reveal-legendary"
-        );
-    }
-    const previousAnalysis = $("plate-analysis");
-    if (previousAnalysis) previousAnalysis.innerHTML = "";
-
-    spinInProgress = true;
-    spinHaptic(false);
     button.disabled = true;
-    button.textContent = "ПОКУПАЕМ И КРУТИМ…";
-    if ($("hint")) $("hint").textContent = "🎰 Оплата прошла — барабаны вращаются...";
-    updateSpinAvailability();
-
+    button.textContent = "ПОКУПАЕМ…";
     try {
         const result = await api("/api/shop/legendary-test-purchase", { method: "POST" });
         currentCoins = Number(result.coins ?? currentCoins);
+        legendarySpinsPending = Number(result.legendary_spins_pending ?? (legendarySpinsPending + 1));
         const coinsElement = $("coins");
         if (coinsElement) coinsElement.textContent = formatRubles(currentCoins);
-
-        await animatePlate(result.plate.number, result.plate.rarity, chooseSpinMood());
-
-        const rarityText = rarityNames[result.plate.rarity] || result.plate.rarity.toUpperCase();
-        const tags = result.plate.tags || [];
-        if ($("rarity")) $("rarity").textContent = [rarityText, ...tags].join(" • ");
-        if ($("hint")) $("hint").textContent = tags.length
-            ? "✨ " + tags.join(" • ")
-            : "Легендарный номер добавлен в коллекцию!";
-    } catch (error) {
-        if (String(error.message || "").toLowerCase().includes("коллекция заполнена")) {
-            showCollectionFullModal();
-        } else if ($("hint")) {
-            $("hint").textContent = error.message;
-        }
-    } finally {
-        spinInProgress = false;
         updateSpinAvailability();
-        updateFreeSpinTimer();
+        if ($("hint")) $("hint").textContent = "✨ Легендарный спин куплен! Нажми золотую кнопку «Легендарный спин», когда будешь готов.";
+        await refresh();
+    } catch (error) {
+        if (String(error.message || "").toLowerCase().includes("коллекция заполнена")) showCollectionFullModal();
+        else alert(error.message);
+    } finally {
         button.disabled = false;
         button.textContent = "КУПИТЬ ЗА 1₽";
-        refresh().catch(() => {});
+        updateSpinAvailability();
     }
 }
 
@@ -1507,6 +1480,7 @@ async function refresh() {
     freeSpinSeconds = Number(me.free_spin_seconds ?? 0);
     bonusSpinProgress = Number(me.bonus_spin_progress ?? 0);
     bonusSpinsPending = Number(me.bonus_spins_pending ?? 0);
+    legendarySpinsPending = Number(me.legendary_spins_pending ?? 0);
     currentCoins = Number(me.coins ?? 0);
     renderRescueFund(me);
     updateSpinAvailability();
@@ -1632,6 +1606,8 @@ async function runSpin(spinType = "paid") {
         if (coinsElement) coinsElement.textContent = formatRubles(result.coins);
         if (spinsElement) spinsElement.textContent = result.spins;
 
+        legendarySpinsPending = Number(result.legendary_spins_pending ?? legendarySpinsPending);
+        updateSpinAvailability();
         const spinMood = chooseSpinMood();
         await animatePlate(result.plate.number, result.plate.rarity, spinMood);
 

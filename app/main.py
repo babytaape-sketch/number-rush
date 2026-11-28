@@ -304,6 +304,44 @@ def purchase_region_choice(payload: RegionChoicePurchase, authorization: str | N
         con.commit()
     return {"success": True, "coins": new_balance, "region_code": code, "region_name": region_name, "price": REGION_CHOICE_PRICE}
 
+LEGENDARY_TEST_PRICE = 1  # Временная тестовая цена в игровых рублях
+
+@app.post("/api/shop/legendary-test-purchase")
+def purchase_legendary_test(authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    uid = user["user_id"]
+    now = int(time.time())
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT coins FROM users WHERE user_id=?", (uid,)).fetchone()
+        count = con.execute("SELECT COUNT(*) FROM plates WHERE owner_id=?", (uid,)).fetchone()[0]
+        if count >= MAX_COLLECTION_SIZE:
+            con.rollback()
+            raise HTTPException(400, "Коллекция заполнена: сначала освободи место для нового номера.")
+        if int(row["coins"] or 0) < LEGENDARY_TEST_PRICE:
+            con.rollback()
+            raise HTTPException(400, "Недостаточно игровых рублей. Нужно 1₽.")
+        plate = generate_plate_details(forced_rarity="Legendary")
+        con.execute("UPDATE users SET coins=coins-?, rare_plates=rare_plates+1, xp=xp+30 WHERE user_id=?",
+                    (LEGENDARY_TEST_PRICE, uid))
+        cur = con.execute(
+            "INSERT INTO plates(owner_id, number, rarity, created_at) VALUES (?, ?, ?, ?)",
+            (uid, plate["number"], plate["rarity"], now)
+        )
+        balance = int(row["coins"]) - LEGENDARY_TEST_PRICE
+        con.commit()
+    return {
+        "success": True, "coins": balance, "price": LEGENDARY_TEST_PRICE,
+        "plate": {
+            "id": cur.lastrowid, "number": plate["number"], "rarity": plate["rarity"],
+            "rarity_ru": RARITY_NAMES[plate["rarity"]], "tags": plate["tags"],
+            "points": plate["points"], "region": plate["region"],
+            "region_name": plate["region_name"],
+            "quick_sell_price": calculate_quick_sell_price(plate["number"], plate["rarity"])
+        }
+    }
+
+
 @app.get("/api/shop")
 def get_shop(authorization: str | None = Header(default=None)):
     current_user(authorization)

@@ -214,6 +214,12 @@ with db() as con:
         con.execute("ALTER TABLE users ADD COLUMN inventory_slots INTEGER NOT NULL DEFAULT 10")
 
     con.execute("""CREATE TABLE IF NOT EXISTS app_migrations (migration_id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)""")
+    inventory_migration = "backfill_inventory_slots_for_existing_collections_v1"
+    if not con.execute("SELECT 1 FROM app_migrations WHERE migration_id=?", (inventory_migration,)).fetchone():
+        con.execute("""UPDATE users SET inventory_slots=MIN(40, MAX(10, ((
+            SELECT COUNT(*) FROM plates WHERE plates.owner_id=users.user_id
+        ) + 4) / 5 * 5))""")
+        con.execute("INSERT INTO app_migrations (migration_id, applied_at) VALUES (?, ?)", (inventory_migration, int(time.time())))
     if not con.execute("SELECT 1 FROM app_migrations WHERE migration_id=?", ("backfill_rare_plates_counter",)).fetchone():
         con.execute(
             """UPDATE users SET rare_plates=(
@@ -1686,7 +1692,7 @@ def get_public_player(player_id: str, authorization: str | None = Header(default
     with db() as con:
         player = con.execute(
             """SELECT user_id, username, photo_url, coins, total_spins, COALESCE(xp, 0) AS xp,
-            created_at, rare_plates FROM users WHERE user_id=?""",
+            created_at, rare_plates, inventory_slots FROM users WHERE user_id=?""",
             (player_id,)
         ).fetchone()
         if not player:
@@ -1723,6 +1729,7 @@ def get_public_player(player_id: str, authorization: str | None = Header(default
         "total_spins": int(player["total_spins"] or 0),
         "rare_plates": int(player["rare_plates"] or 0),
         "collection_count": int(collection_count),
+        "collection_limit": int(player["inventory_slots"] or DEFAULT_COLLECTION_SLOTS),
         "created_at": int(player["created_at"] or 0),
         "rarities": {row["rarity"]: int(row["amount"]) for row in rarity_rows},
         "sales_count": int(sales["amount"]),
@@ -2377,9 +2384,9 @@ def telegram_polling():
                                             (uid,)
                                         ).fetchone()[0]
                                         capacity = con.execute(
-                                            "SELECT inventory_slots FROM users WHERE user_id=?", (uid,)
-                                        ).fetchone()[0]
-                                        if collection_size >= int(capacity or DEFAULT_COLLECTION_SLOTS):
+                                            "SELECT inventory_slots, legendary_spins_pending FROM users WHERE user_id=?", (uid,)
+                                        ).fetchone()
+                                        if collection_size + int(capacity["legendary_spins_pending"] or 0) >= int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
                                             con.execute(
                                                 "DELETE FROM star_payments WHERE telegram_charge_id=?",
                                                 (payment["telegram_payment_charge_id"],)

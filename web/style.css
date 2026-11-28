@@ -4213,3 +4213,18 @@ header { margin-bottom: 8px; }
 #market .market-auctions-toggle.is-active > span {
     color: #ffd16b;
 }
+
+
+/* Рынок: цены не выходят за границы карточки */
+.market-item { min-width: 0; overflow: hidden; }
+.market-item-info { min-width: 0; max-width: 100%; }
+.market-price { min-width: 0; max-width: 48%; flex: 0 1 48%; }
+.market-price > strong { display: block; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; text-align: right; font-size: clamp(11px, 2.8vw, 14px); }
+.market-details-button { margin-top: 5px; }
+@media (max-width: 420px) {
+ .market-item { align-items: flex-start; flex-wrap: wrap; }
+ .market-item-info { flex: 1 1 100%; }
+ .market-price { max-width: 100%; flex: 1 1 100%; align-items: stretch; }
+ .market-price > strong { text-align: left; overflow-wrap: anywhere; }
+ .market-price .market-action { width: 100%; }
+}

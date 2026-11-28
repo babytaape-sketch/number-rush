@@ -964,6 +964,17 @@ $("collection-bulk-sell")?.addEventListener("click", async () => {
             failed.push(`${plate.number}: ${error.message}`);
         }
     }
+    // После успешной массовой продажи выходим из режима выбора,
+    // чтобы кнопка снова показывала «ВЫБРАТЬ», а не «ГОТОВО».
+    if (sold > 0 && selectedCollectionIds.size === 0) {
+        collectionSelectMode = false;
+        const selectButton = $("collection-select-toggle");
+        if (selectButton) {
+            selectButton.setAttribute("aria-pressed", "false");
+            selectButton.textContent = "ВЫБРАТЬ";
+            selectButton.classList.remove("is-open");
+        }
+    }
     renderCollection();
     await refresh();
     if (failed.length) alert(`Продано: ${sold}. Не удалось продать: ${failed.join("; ")}`);

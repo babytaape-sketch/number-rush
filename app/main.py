@@ -153,6 +153,9 @@ with db() as con:
     if "rescue_fund_last_claim_at" not in columns:
         con.execute("ALTER TABLE users ADD COLUMN rescue_fund_last_claim_at INTEGER NOT NULL DEFAULT 0")
 
+    if "photo_url" not in columns:
+        con.execute("ALTER TABLE users ADD COLUMN photo_url TEXT")
+
     if "xp" not in columns:
         con.execute("ALTER TABLE users ADD COLUMN xp INTEGER NOT NULL DEFAULT 0")
 
@@ -719,8 +722,8 @@ def current_user(authorization: str | None):
         )
 
         con.execute(
-            "UPDATE users SET username=? WHERE user_id=?",
-            (username, uid)
+            "UPDATE users SET username=?, photo_url=COALESCE(?, photo_url) WHERE user_id=?",
+            (username, user.get("photo_url"), uid)
         )
 
         row = con.execute(
@@ -1551,7 +1554,7 @@ def get_leaderboard(authorization: str | None = Header(default=None)):
 
     with db() as con:
         rows = con.execute(
-            """SELECT user_id, username, coins, total_spins, COALESCE(xp, 0) AS xp
+            """SELECT user_id, username, photo_url, coins, total_spins, COALESCE(xp, 0) AS xp
             FROM users
             ORDER BY coins DESC, total_spins DESC, username COLLATE NOCASE ASC"""
         ).fetchall()
@@ -1568,6 +1571,7 @@ def get_leaderboard(authorization: str | None = Header(default=None)):
                 "rank": index + 1,
                 "user_id": item["user_id"],
                 "username": item["username"],
+                "avatar_url": item["photo_url"],
                 "value": int(item[field] or 0),
                 **({"title": player_level_info(item["xp"])["title"]} if field == "xp" else {}),
                 "is_me": item["user_id"] == user["user_id"],
@@ -1580,7 +1584,7 @@ def get_leaderboard(authorization: str | None = Header(default=None)):
         }
 
     plate_rows = con.execute(
-        """SELECT p.owner_id, p.number, p.rarity, u.username
+        """SELECT p.owner_id, p.number, p.rarity, u.username, u.photo_url
         FROM plates p JOIN users u ON u.user_id=p.owner_id"""
     ).fetchall()
     best_by_player = {}
@@ -1591,6 +1595,7 @@ def get_leaderboard(authorization: str | None = Header(default=None)):
             best_by_player[plate["owner_id"]] = {
                 "user_id": plate["owner_id"],
                 "username": plate["username"],
+                "avatar_url": plate["photo_url"],
                 "number": plate["number"],
                 "rarity": plate["rarity"],
                 "rarity_ru": RARITY_NAMES.get(plate["rarity"], plate["rarity"]),
@@ -1606,6 +1611,7 @@ def get_leaderboard(authorization: str | None = Header(default=None)):
             "rank": index + 1,
             "user_id": item["user_id"],
             "username": item["username"],
+            "avatar_url": item["avatar_url"],
             "number": item["number"],
             "rarity": item["rarity"],
             "rarity_ru": item["rarity_ru"],
@@ -1631,7 +1637,7 @@ def get_public_player(player_id: str, authorization: str | None = Header(default
     current_user(authorization)
     with db() as con:
         player = con.execute(
-            """SELECT user_id, username, coins, total_spins, COALESCE(xp, 0) AS xp,
+            """SELECT user_id, username, photo_url, coins, total_spins, COALESCE(xp, 0) AS xp,
             created_at, rare_plates FROM users WHERE user_id=?""",
             (player_id,)
         ).fetchone()
@@ -1664,6 +1670,7 @@ def get_public_player(player_id: str, authorization: str | None = Header(default
     level = player_level_info(player["xp"])
     return {
         "username": player["username"],
+        "avatar_url": player["photo_url"],
         "coins": int(player["coins"] or 0),
         "total_spins": int(player["total_spins"] or 0),
         "rare_plates": int(player["rare_plates"] or 0),

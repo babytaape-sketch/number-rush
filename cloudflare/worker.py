@@ -1394,6 +1394,39 @@ async def get_shop(request: Request):
     return [{"id": key, **value} for key, value in STAR_PACKAGES.items() if key != "plate_mythic"]
 
 
+@app.post("/api/shop/{package_id}/invoice")
+async def create_star_invoice(package_id: str, request: Request):
+    user = await current_user(request)
+    package = STAR_PACKAGES.get(package_id)
+    if not package or package_id == "plate_mythic":
+        raise HTTPException(404, "Набор не найден")
+    env = request.scope["env"]
+    if not getattr(env, "BOT_TOKEN", None):
+        raise HTTPException(503, "Оплата Telegram Stars ещё не настроена")
+    uid = str(user["user_id"])
+    if package["type"] == "plate":
+        database = db(request)
+        owned = await database.prepare("SELECT COUNT(*) AS n FROM plates WHERE owner_id=?").bind(uid).first()
+        capacity = await database.prepare("SELECT inventory_slots,legendary_spins_pending FROM users WHERE user_id=?").bind(uid).first()
+        reservations = await database.prepare("""SELECT COUNT(*) AS n FROM auction_bids b
+            JOIN listings l ON l.id=b.listing_id WHERE b.bidder_id=? AND b.is_active=1
+            AND b.reserved=1 AND l.listing_type='auction'""").bind(uid).first()
+        if int(owned["n"])+int(capacity.get("legendary_spins_pending") or 0)+int(reservations["n"]) >= int(capacity.get("inventory_slots") or DEFAULT_COLLECTION_SLOTS):
+            raise HTTPException(400, "Коллекция заполнена: освободи место или увеличь количество слотов.")
+    payload = json.dumps({"user_id":uid,"package_id":package_id,"coins":int(package["coins"]),
+        "nonce":hashlib.sha256(f"{uid}:{time.time_ns()}".encode()).hexdigest()[:24]},separators=(",",":"))
+    result = await telegram_api(env,"createInvoiceLink",{
+        "title":package["title"],
+        "description":(f"Пополнение баланса на {package['coins']:,} рублей".replace(",", " ")
+            if package["type"] == "coins" else f"Гарантированный номер редкости: {RARITY_RU.get(package['rarity'], package['rarity'])}"),
+        "payload":payload,"provider_token":"","currency":"XTR",
+        "prices":[{"label":package["title"],"amount":int(package["stars"])}]
+    })
+    if not result or not result.get("result"):
+        raise HTTPException(502,"Не удалось создать счёт Telegram Stars")
+    return {"invoice_url":result["result"]}
+
+
 @app.get("/api/player/{player_id}")
 async def get_public_player(player_id: str, request: Request):
     await current_user(request)
@@ -1452,18 +1485,100 @@ async def telegram_webhook(request: Request):
         update = await request.json()
     except Exception:
         raise HTTPException(400,"Некорректное обновление Telegram")
-    message = update.get("message") or update.get("edited_message")
-    if not message or not str(message.get("text","")).startswith("/start"):
+    database = env.DB
+
+    pre_checkout = update.get("pre_checkout_query")
+    if pre_checkout:
+        valid = False
+        error_message = "Счёт недействителен. Открой магазин и попробуй снова."
+        try:
+            payload = json.loads(pre_checkout.get("invoice_payload") or "{}")
+            package = STAR_PACKAGES.get(payload.get("package_id"))
+            uid = str(payload.get("user_id") or "")
+            valid = bool(package and payload.get("package_id") != "plate_mythic"
+                and uid == str((pre_checkout.get("from") or {}).get("id"))
+                and pre_checkout.get("currency") == "XTR"
+                and int(pre_checkout.get("total_amount") or 0) == int(package["stars"])
+                and int(payload.get("coins", -1)) == int(package["coins"]))
+            if valid and package["type"] == "plate":
+                owned = await database.prepare("SELECT COUNT(*) AS n FROM plates WHERE owner_id=?").bind(uid).first()
+                capacity = await database.prepare("SELECT inventory_slots,legendary_spins_pending FROM users WHERE user_id=?").bind(uid).first()
+                reserved = await database.prepare("""SELECT COUNT(*) AS n FROM auction_bids b
+                    JOIN listings l ON l.id=b.listing_id WHERE b.bidder_id=? AND b.is_active=1
+                    AND b.reserved=1 AND l.listing_type='auction'""").bind(uid).first()
+                valid = bool(capacity and int(owned["n"])+int(capacity.get("legendary_spins_pending") or 0)+int(reserved["n"]) < int(capacity.get("inventory_slots") or DEFAULT_COLLECTION_SLOTS))
+        except Exception:
+            valid = False
+        await telegram_api(env,"answerPreCheckoutQuery",{
+            "pre_checkout_query_id":pre_checkout["id"],"ok":valid,
+            **({"error_message":error_message} if not valid else {})
+        })
         return {"ok":True}
+
+    message = update.get("message") or update.get("edited_message")
+    if not message:
+        return {"ok":True}
+    payment = message.get("successful_payment")
+    if payment:
+        try:
+            payload = json.loads(payment.get("invoice_payload") or "{}")
+            package = STAR_PACKAGES.get(payload.get("package_id"))
+            uid = str(payload.get("user_id") or "")
+            sender_id = str((message.get("from") or {}).get("id") or "")
+            charge_id = payment.get("telegram_payment_charge_id")
+            if (not package or payload.get("package_id") == "plate_mythic" or uid != sender_id
+                or payment.get("currency") != "XTR"
+                or int(payment.get("total_amount") or 0) != int(package["stars"])
+                or int(payload.get("coins", -1)) != int(package["coins"]) or not charge_id):
+                return {"ok":True}
+            now = int(time.time())
+            insert = database.prepare("""INSERT OR IGNORE INTO star_payments
+                (telegram_charge_id,user_id,package_id,coins,stars,created_at)
+                VALUES (?,?,?,?,?,?)""").bind(str(charge_id),uid,payload["package_id"],
+                    int(package["coins"]),int(package["stars"]),now)
+            if package["type"] == "coins":
+                credit = database.prepare("""UPDATE users SET coins=coins+?
+                    WHERE user_id=? AND changes()=1""").bind(int(package["coins"]),uid)
+                results = await database.batch([insert,credit])
+                processed = int((results[0].meta or {}).get("changes",0)) == 1
+                credited = int((results[1].meta or {}).get("changes",0)) == 1
+                if processed and not credited:
+                    await database.prepare("DELETE FROM star_payments WHERE telegram_charge_id=?").bind(str(charge_id)).run()
+                    return {"ok":True}
+                success_text = (f"Оплата прошла успешно! Начислено {int(package['coins']):,} рублей.".replace(",", " ")
+                    if processed else "Этот платёж уже был обработан.")
+            else:
+                capacity_update = database.prepare("""UPDATE users SET legendary_spins_pending=COALESCE(legendary_spins_pending,0)+1
+                    WHERE user_id=? AND changes()=1
+                    AND (SELECT COUNT(*) FROM plates WHERE owner_id=?) + COALESCE(legendary_spins_pending,0)
+                    + (SELECT COUNT(*) FROM auction_bids b JOIN listings l ON l.id=b.listing_id
+                       WHERE b.bidder_id=? AND b.is_active=1 AND b.reserved=1 AND l.listing_type='auction')
+                    < COALESCE(inventory_slots,?)""").bind(uid,uid,uid,DEFAULT_COLLECTION_SLOTS)
+                results = await database.batch([insert,capacity_update])
+                processed = int((results[0].meta or {}).get("changes",0)) == 1
+                granted = int((results[1].meta or {}).get("changes",0)) == 1
+                if processed and not granted:
+                    await database.prepare("DELETE FROM star_payments WHERE telegram_charge_id=?").bind(str(charge_id)).run()
+                    refund = await telegram_api(env,"refundStarPayment",{
+                        "user_id":int(uid),"telegram_payment_charge_id":str(charge_id)})
+                    success_text = ("Коллекция заполнена. Оплата за номер возвращена."
+                        if refund else "Коллекция заполнена. Не удалось автоматически оформить возврат; обратись в поддержку.")
+                else:
+                    success_text = ("Оплата прошла успешно! Легендарный спин готов. Вернись в NUMBER RUSH и нажми золотую кнопку «Легендарный спин»."
+                        if granted else "Этот платёж уже был обработан.")
+            await telegram_api(env,"sendMessage",{"chat_id":message["chat"]["id"],"text":success_text})
+        except Exception as exc:
+            print(f"Stars payment processing error: {exc}")
+        return {"ok":True}
+
     sender = message.get("from") or {}
     chat = message.get("chat") or {}
     user_id = sender.get("id")
     chat_id = chat.get("id")
-    if not user_id or not chat_id:
+    if not user_id or not chat_id or not str(message.get("text","")).startswith("/start"):
         return {"ok":True}
     username = sender.get("username") or sender.get("first_name") or "Player"
     now = int(time.time())
-    database = env.DB
     await database.prepare("""INSERT OR IGNORE INTO users
         (user_id,username,coins,spins,created_at) VALUES (?,?,1000,0,?)""").bind(
             str(user_id),str(username),now).run()

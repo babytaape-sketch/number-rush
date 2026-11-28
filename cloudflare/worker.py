@@ -301,7 +301,7 @@ async def settle_due_auctions(request: Request, now: int | None = None):
             database.prepare("""UPDATE auction_bids SET is_active=0,reserved=0
                 WHERE listing_id=? AND changes()=1""").bind(listing["id"]),
             database.prepare("""INSERT INTO market_notifications(user_id,message,created_at)
-                SELECT ?,?,? WHERE changes()=1""").bind(
+                SELECT ?,?,? WHERE changes()>0""").bind(
                     winner["bidder_id"], f"🏆 Вы выиграли аукцион NUMBER RUSH! Номер: {plate['number']}. Итоговая цена: {final_price:,} ₽. Номер уже находится в вашей коллекции.".replace(",", " "), now),
             database.prepare("""INSERT INTO market_notifications(user_id,message,created_at)
                 SELECT ?,?,? WHERE changes()=1""").bind(

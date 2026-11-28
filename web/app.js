@@ -767,12 +767,33 @@ async function askAuctionBid(listingId, autoBid) {
     const minBid = listing.bid_count
         ? Number(listing.price) + Math.max(1, Math.ceil(Number(listing.price) * 0.05))
         : Number(listing.price);
-    const promptText = autoBid
-        ? `Укажи максимальную сумму автоставки. Минимум: ${formatRubles(minBid)}`
-        : `Укажи сумму следующей ставки. Минимум: ${formatRubles(minBid)}`;
-    const entered = window.prompt(promptText, String(minBid));
+    const entered = await new Promise(resolve => {
+        const overlay = document.createElement("div");
+        overlay.className = "price-keypad-overlay";
+        overlay.innerHTML = `
+            <section class="price-keypad auction-bid-modal" role="dialog" aria-modal="true" aria-labelledby="auction-bid-title">
+                <div class="price-keypad-title" id="auction-bid-title">${autoBid ? "АВТОСТАВКА" : "СЛЕДУЮЩАЯ СТАВКА"}</div>
+                <p class="auction-bid-note">${autoBid ? "Укажи максимальную сумму. Система будет повышать ставку автоматически, только когда это потребуется." : "Укажи сумму, на которую хочешь повысить текущую ставку."}</p>
+                <label class="auction-bid-label" for="auction-bid-amount">Сумма, ₽ · минимум ${formatRubles(minBid)}</label>
+                <input id="auction-bid-amount" class="auction-bid-input" type="number" inputmode="numeric" min="${minBid}" max="10000000" step="1" value="${minBid}">
+                <button type="button" class="price-keypad-submit" data-submit-auction-bid="1">ПОДТВЕРДИТЬ СТАВКУ</button>
+                <button type="button" class="keypad-cancel" data-cancel-auction-bid="1">ОТМЕНА</button>
+            </section>`;
+        const input = overlay.querySelector("#auction-bid-amount");
+        const finish = value => {
+            overlay.remove();
+            resolve(value);
+        };
+        overlay.addEventListener("click", event => {
+            if (event.target === overlay || event.target.closest("[data-cancel-auction-bid]")) finish(null);
+            if (event.target.closest("[data-submit-auction-bid]")) finish(input.value);
+        });
+        document.body.appendChild(overlay);
+        input?.focus();
+        input?.select();
+    });
     if (entered === null) return;
-    const amount = Number(String(entered).replace(/[\\s,]/g, ""));
+    const amount = Number(entered);
     if (!Number.isSafeInteger(amount) || amount < minBid || amount > 10000000) {
         alert("Укажи корректную сумму не меньше минимальной ставки.");
         return;

@@ -1208,8 +1208,8 @@ function renderShop(packages, regionOptions = [], pendingRegionCode = null) {
                     <span class="shop-rarity-label">◆ ЛЕГЕНДАРНАЯ СЕРИЯ</span>
                     <h4>${title} НОМЕР</h4>
                     <p>Гарантированная редкость</p>
-                    <div class="shop-plate-price">⭐ <b>${Number(pack.stars)} Stars</b></div>
-                    <button class="shop-buy-button" data-buy-package="${escapeHtml(pack.id)}">КУПИТЬ НОМЕР</button>
+                    <div class="shop-plate-price"><b>1₽</b> <span>ВРЕМЕННАЯ ЦЕНА</span></div>
+                    <button class="shop-buy-button" data-buy-legendary-test>КУПИТЬ ЗА 1₽</button>
                 </div>
                 <div class="shop-plate-visual" aria-label="Пример российского номерного знака">
                     <div class="shop-real-plate">${createMiniPlate(`${plateLetters} ${region}`)}</div>
@@ -1256,6 +1256,11 @@ $("shop")?.addEventListener("click", event => {
         purchaseRegionChoice(regionButton);
         return;
     }
+    const testLegendaryButton = event.target.closest("[data-buy-legendary-test]");
+    if (testLegendaryButton) {
+        purchaseLegendaryForTest(testLegendaryButton);
+        return;
+    }
     const buyButton = event.target.closest("[data-buy-package]");
     if (buyButton) buyStarPackage(buyButton.dataset.buyPackage, buyButton);
 });
@@ -1282,6 +1287,24 @@ async function purchaseRegionChoice(button) {
         alert(error.message);
         button.disabled = false;
         button.textContent = "КУПИТЬ ЗА 10 000₽";
+    }
+}
+
+async function purchaseLegendaryForTest(button) {
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    button.textContent = "ПОКУПАЕМ…";
+    try {
+        const result = await api("/api/shop/legendary-test-purchase", { method: "POST" });
+        currentCoins = Number(result.coins);
+        const coinsElement = $("coins");
+        if (coinsElement) coinsElement.textContent = formatRubles(currentCoins);
+        await refresh();
+        alert(`Легендарный номер ${result.plate.number} добавлен в коллекцию за 1₽!`);
+    } catch (error) {
+        alert(error.message);
+        button.disabled = false;
+        button.textContent = "КУПИТЬ ЗА 1₽";
     }
 }
 

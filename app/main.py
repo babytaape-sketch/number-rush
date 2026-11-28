@@ -2187,6 +2187,7 @@ def market(authorization: str | None = Header(default=None)):
             item = dict(row)
             item["is_mine"] = item["seller_id"] == uid
             item["rarity_ru"] = RARITY_NAMES.get(item["rarity"], item["rarity"])
+            item["market_value"] = calculate_plate_value(item["number"], item["rarity"])
             item["tags"] = get_number_features(item["number"])
             item["analysis"] = analyze_standard_plate(item["number"], item["rarity"])
             is_auction = item["listing_type"] == "auction"

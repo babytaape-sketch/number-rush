@@ -237,6 +237,71 @@ async def cancel_listing(listing_id: int, request: Request):
     return {"ok": True}
 
 
+REGION_CHOICE_PRICE = 10000
+INVENTORY_SLOT_PACK_PRICE = 300000
+INVENTORY_SLOT_PACK_SIZE = 5
+MAX_COLLECTION_SLOTS = 40
+DEFAULT_COLLECTION_SLOTS = 10
+
+
+@app.get("/api/region-choice/options")
+async def region_choice_options(request: Request):
+    await current_user(request)
+    options = [
+        {"code": code, "name": name}
+        for name, codes in REGION_CHOICE_REGIONS.items()
+        for code in codes
+    ]
+    return sorted(options, key=lambda item: (len(item["code"]), item["code"], item["name"]))
+
+
+@app.post("/api/region-choice/purchase")
+async def purchase_region_choice(request: Request):
+    user = await current_user(request)
+    payload = await request.json()
+    code = str(payload.get("region_code", "")).strip()
+    available = {code for codes in REGION_CHOICE_REGIONS.values() for code in codes}
+    if code not in available:
+        raise HTTPException(400, "Выбери доступный код региона из списка.")
+    database = db(request)
+    changed = await database.prepare("""UPDATE users
+        SET coins=coins-?, next_region_code=?
+        WHERE user_id=? AND COALESCE(next_region_code, '')=''
+        AND coins>=?""").bind(REGION_CHOICE_PRICE, code, user["user_id"], REGION_CHOICE_PRICE).run()
+    if int((changed.meta or {}).get("changes", 0)) != 1:
+        fresh = await database.prepare("SELECT coins, next_region_code FROM users WHERE user_id=?").bind(user["user_id"]).first()
+        if fresh and fresh.get("next_region_code"):
+            raise HTTPException(400, "У тебя уже выбран регион для следующего номера. Сначала прокрути номер.")
+        raise HTTPException(400, "Недостаточно рублей. Нужно 10 000₽.")
+    fresh = await database.prepare("SELECT coins FROM users WHERE user_id=?").bind(user["user_id"]).first()
+    region_name = next((name for name, codes in REGION_CHOICE_REGIONS.items() if code in codes), "Регион")
+    return {"success": True, "coins": int(fresh["coins"]), "region_code": code, "region_name": region_name, "price": REGION_CHOICE_PRICE}
+
+
+@app.post("/api/inventory-slots/purchase")
+async def purchase_inventory_slots(request: Request):
+    user = await current_user(request)
+    database = db(request)
+    row = await database.prepare("SELECT coins, inventory_slots FROM users WHERE user_id=?").bind(user["user_id"]).first()
+    current_slots = int((row or {}).get("inventory_slots") or DEFAULT_COLLECTION_SLOTS)
+    if current_slots >= MAX_COLLECTION_SLOTS:
+        raise HTTPException(400, "Уже достигнут максимум — 40 слотов.")
+    changed = await database.prepare("""UPDATE users
+        SET coins=coins-?, inventory_slots=MIN(?, COALESCE(NULLIF(inventory_slots,0),?)+?)
+        WHERE user_id=? AND coins>=? AND COALESCE(NULLIF(inventory_slots,0),?)<?
+        """).bind(INVENTORY_SLOT_PACK_PRICE, MAX_COLLECTION_SLOTS, DEFAULT_COLLECTION_SLOTS, INVENTORY_SLOT_PACK_SIZE,
+                  user["user_id"], INVENTORY_SLOT_PACK_PRICE, DEFAULT_COLLECTION_SLOTS, MAX_COLLECTION_SLOTS).run()
+    if int((changed.meta or {}).get("changes", 0)) != 1:
+        fresh = await database.prepare("SELECT coins, inventory_slots FROM users WHERE user_id=?").bind(user["user_id"]).first()
+        if int((fresh or {}).get("inventory_slots") or DEFAULT_COLLECTION_SLOTS) >= MAX_COLLECTION_SLOTS:
+            raise HTTPException(400, "Уже достигнут максимум — 40 слотов.")
+        raise HTTPException(400, "Недостаточно рублей. Нужно 300 000₽.")
+    fresh = await database.prepare("SELECT coins, inventory_slots FROM users WHERE user_id=?").bind(user["user_id"]).first()
+    new_slots = int(fresh["inventory_slots"])
+    return {"success": True, "coins": int(fresh["coins"]), "inventory_slots": new_slots,
+            "slots_added": new_slots-current_slots, "price": INVENTORY_SLOT_PACK_PRICE, "max_slots": MAX_COLLECTION_SLOTS}
+
+
 @app.get("/api/leaderboard")
 async def leaderboard(request: Request):
     user = await current_user(request)

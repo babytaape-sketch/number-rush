@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "number-rush-staging",
+  "main": "worker.py",
+  "compatibility_date": "2026-11-28",
+  "compatibility_flags": [
+    "python_workers"
+  ]
+}

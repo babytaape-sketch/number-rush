@@ -10,6 +10,7 @@ on:
       - "wrangler.jsonc"
       - "pyproject.toml"
       - "tests/**"
+      - ".github/workflows/**"
 
 permissions:
   contents: read
@@ -49,6 +50,12 @@ jobs:
             if curl --silent --fail http://127.0.0.1:8787/health > /tmp/number-rush-health.json; then
               cat /tmp/number-rush-health.json
               python -c 'import json; d=json.load(open("/tmp/number-rush-health.json")); assert d.get("ready") is True, d'
+              curl --silent --show-error --fail http://127.0.0.1:8787/api/status > /tmp/number-rush-status.json
+              python -c 'import json; d=json.load(open("/tmp/number-rush-status.json")); assert d.get("ready") is True, d'
+              auth_code=$(curl --silent --output /tmp/number-rush-auth.json --write-out "%{http_code}" http://127.0.0.1:8787/api/me)
+              test "$auth_code" = "401"
+              curl --silent --show-error --fail http://127.0.0.1:8787/ > /tmp/number-rush-index.html
+              grep -q "<title>NUMBER RUSH</title>" /tmp/number-rush-index.html
               exit 0
             fi
             sleep 2

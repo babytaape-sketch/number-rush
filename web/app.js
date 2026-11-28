@@ -1317,6 +1317,10 @@ function renderLeaderboard(data) {
     const root = $("leaderboard-content");
     if (!root) return;
 
+    const playerAvatarMarkup = (url, name, extraClass = "") => url
+        ? `<img class="leaderboard-avatar ${extraClass}" src="${escapeHtml(url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+        : `<span class="leaderboard-avatar leaderboard-avatar-placeholder ${extraClass}" aria-hidden="true">👤</span>`;
+
     const renderTable = (title, ranking, suffix, icon, displayValue = null) => {
         const mine = ranking?.my_rank;
         const rows = ranking?.top || [];
@@ -1333,6 +1337,7 @@ function renderLeaderboard(data) {
                         return `
                             <article class="leaderboard-player leaderboard-player-clickable ${player.is_me ? "is-me" : ""}" data-player-id="${escapeHtml(player.user_id || "")}" role="button" tabindex="0" aria-label="Статистика игрока ${escapeHtml(player.username || "Player")}">
                                 <span class="leaderboard-place">${place}</span>
+                                ${playerAvatarMarkup(player.avatar_url, player.username)}
                                 <strong class="leaderboard-name">${escapeHtml(player.username || "Player")}${player.is_me ? " · Вы" : ""}</strong>
                                 <b class="leaderboard-score">${valueText(player)}</b>
                             </article>
@@ -1355,6 +1360,7 @@ function renderLeaderboard(data) {
                     return `
                         <article class="leaderboard-player leaderboard-player-clickable ${player.is_me ? "is-me" : ""}" data-player-id="${escapeHtml(player.user_id || "")}" role="button" tabindex="0" aria-label="Статистика игрока ${escapeHtml(player.username || "Player")}">
                             <span class="leaderboard-place">${place}</span>
+                            ${playerAvatarMarkup(player.avatar_url, player.username)}
                             <div class="leaderboard-best-player-info">
                                 <strong class="leaderboard-name">${escapeHtml(player.username || "Player")}${player.is_me ? " · Вы" : ""}</strong>
                                 <div class="leaderboard-best-plate-visual">${createMiniPlate(player.number, player.rarity || "Common")}</div>
@@ -1401,8 +1407,7 @@ async function showPublicPlayerStats(playerId) {
             : '<div class="public-player-empty">Пока нет номеров в коллекции</div>';
         overlay.querySelector(".public-player-modal").innerHTML = `
             <button type="button" class="plate-details-close" aria-label="Закрыть">×</button>
-            <div class="public-player-kicker">ПРОФИЛЬ ИГРОКА</div>
-            <h3 class="public-player-name">${escapeHtml(p.username || "Player")}</h3>
+            <div class="public-player-heading">${p.avatar_url ? `<img class="public-player-avatar" src="${escapeHtml(p.avatar_url)}" alt="" referrerpolicy="no-referrer">` : '<div class="public-player-avatar public-player-avatar-placeholder">👤</div>'}<div><div class="public-player-kicker">ПРОФИЛЬ ИГРОКА</div><h3 class="public-player-name">${escapeHtml(p.username || "Player")}</h3></div></div>
             <div class="public-player-level"><strong>Уровень ${Number(p.level)}</strong><span>${escapeHtml(p.title || "Новичок")}</span><small>${Number(p.xp).toLocaleString("ru-RU")} XP · до следующего уровня: ${Number(p.xp_to_next).toLocaleString("ru-RU")} XP</small><div class="public-player-xp"><i style="width:${Math.max(0,Math.min(100,Number(p.progress_percent)||0))}%"></i></div></div>
             <div class="public-player-stats">
                 <div><small>Баланс</small><b>${formatRubles(p.coins)}</b></div>

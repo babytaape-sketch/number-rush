@@ -1770,7 +1770,8 @@ def spin(free: bool = False, bonus: bool = False, legendary: bool = False, autho
             "SELECT COUNT(*) FROM plates WHERE owner_id=?",
             (uid,)
         ).fetchone()[0]
-        if collection_size >= int(row["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
+        reserved_pending = max(0, int(row["legendary_spins_pending"] or 0) - (1 if legendary else 0))
+        if collection_size + reserved_pending >= int(row["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
             con.rollback()
             raise HTTPException(
                 400,
@@ -2143,9 +2144,9 @@ def buy_listing(
             (uid,)
         ).fetchone()[0]
         capacity = con.execute(
-            "SELECT inventory_slots FROM users WHERE user_id=?", (uid,)
-        ).fetchone()[0]
-        if collection_size >= int(capacity or DEFAULT_COLLECTION_SLOTS):
+            "SELECT inventory_slots, legendary_spins_pending FROM users WHERE user_id=?", (uid,)
+        ).fetchone()
+        if collection_size + int(capacity["legendary_spins_pending"] or 0) >= int(capacity["inventory_slots"] or DEFAULT_COLLECTION_SLOTS):
             con.rollback()
             raise HTTPException(400, "Коллекция заполнена: освободи место или купи дополнительные слоты.")
 

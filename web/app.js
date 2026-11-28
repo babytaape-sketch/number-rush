@@ -728,7 +728,7 @@ function askMarketListing() {
             <div class="price-keypad">
                 <div class="price-keypad-title">КАК ВЫСТАВИТЬ НОМЕР?</div>
                 <button type="button" class="price-keypad-submit" data-type="fixed">💰 ФИКСИРОВАННАЯ ЦЕНА</button>
-                <button type="button" class="price-keypad-submit" data-type="auction">🔨 АУКЦИОН · 24 ЧАСА</button>
+                <button type="button" class="price-keypad-submit" data-type="auction">🔨 АУКЦИОН · 24 ЧАСА БЕЗ СТАВОК</button>
                 <button type="button" class="keypad-cancel" data-cancel="1">ОТМЕНА</button>
             </div>`;
         overlay.addEventListener("click", event => {
@@ -774,7 +774,7 @@ async function askAuctionBid(listingId, autoBid) {
         overlay.innerHTML = `
             <section class="price-keypad auction-bid-modal" role="dialog" aria-modal="true" aria-labelledby="auction-bid-title">
                 <div class="price-keypad-title" id="auction-bid-title">${autoBid ? "АВТОСТАВКА" : "СЛЕДУЮЩАЯ СТАВКА"}</div>
-                <p class="auction-bid-note">${autoBid ? "Укажи максимальную сумму. Система будет повышать ставку автоматически, только когда это потребуется." : "Укажи сумму, на которую хочешь повысить текущую ставку."}</p>
+                <p class="auction-bid-note">${autoBid ? "Укажи максимальную сумму. Система будет автоматически повышать твою ставку минимальным шагом 5%, не превышая лимит." : "Укажи максимальную сумму для этой ставки. Деньги резервируются, а при перебивании возвращаются после завершения торгов."}</p>
                 <label class="auction-bid-label" for="auction-bid-amount">Сумма, ₽ · минимум ${formatRubles(minBid)}</label>
                 <input id="auction-bid-amount" class="auction-bid-input" type="number" inputmode="numeric" min="${minBid}" max="10000000" step="1" value="${minBid}">
                 <button type="button" class="price-keypad-submit" data-submit-auction-bid="1">ПОДТВЕРДИТЬ СТАВКУ</button>

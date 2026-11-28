@@ -43,11 +43,11 @@ app = FastAPI(title="NUMBER RUSH API")
 # =========================================================
 
 RARITIES = [
-    ("Common", 72.0, 100),
-    ("Uncommon", 15.0, 250),
-    ("Rare", 9.0, 600),
-    ("Epic", 3.0, 1500),
-    ("Legendary", 1.0, 5000),
+    ("Common", 72.5818181818, 100),
+    ("Uncommon", 15.1212121212, 250),
+    ("Rare", 9.0727272727, 600),
+    ("Epic", 3.0242424242, 1500),
+    ("Legendary", 0.2, 5000),
 ]
 
 RARITY_NAMES = {
@@ -122,6 +122,26 @@ def init_db():
             buyer_id TEXT NOT NULL,
             seller_id TEXT NOT NULL,
             price INTEGER NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS auction_bids (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            listing_id INTEGER NOT NULL,
+            bidder_id TEXT NOT NULL,
+            max_bid INTEGER NOT NULL,
+            created_at INTEGER NOT NULL,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            auto_bid INTEGER NOT NULL DEFAULT 1,
+            UNIQUE(listing_id, bidder_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS auction_bid_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            listing_id INTEGER NOT NULL,
+            bidder_id TEXT NOT NULL,
+            amount INTEGER NOT NULL,
+            is_auto INTEGER NOT NULL DEFAULT 1,
             created_at INTEGER NOT NULL
         );
 
@@ -212,6 +232,16 @@ with db() as con:
 
     if "inventory_slots" not in columns:
         con.execute("ALTER TABLE users ADD COLUMN inventory_slots INTEGER NOT NULL DEFAULT 10")
+
+    listing_columns = [row["name"] for row in con.execute("PRAGMA table_info(listings)").fetchall()]
+    if "listing_type" not in listing_columns:
+        con.execute("ALTER TABLE listings ADD COLUMN listing_type TEXT NOT NULL DEFAULT 'fixed'")
+    if "auction_expires_at" not in listing_columns:
+        con.execute("ALTER TABLE listings ADD COLUMN auction_expires_at INTEGER")
+    if "auction_started_at" not in listing_columns:
+        con.execute("ALTER TABLE listings ADD COLUMN auction_started_at INTEGER")
+    if "auction_ends_at" not in listing_columns:
+        con.execute("ALTER TABLE listings ADD COLUMN auction_ends_at INTEGER")
 
     con.execute("""CREATE TABLE IF NOT EXISTS app_migrations (migration_id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)""")
     inventory_migration = "backfill_inventory_slots_for_existing_collections_v1"

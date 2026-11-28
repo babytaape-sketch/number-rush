@@ -688,6 +688,88 @@ async def spin(request: Request, free: bool = False, bonus: bool = False, legend
         "plate_analysis":None}
 
 
+
+DAILY_TASKS = [
+    {"key": "spin_5", "title": "Сделать 5 прокруток", "description": "Используй бесплатные или платные прокрутки", "target": 5, "reward": 500},
+    {"key": "sell_1", "title": "Продать 1 номер", "description": "Продай номер через рынок или быструю продажу", "target": 1, "reward": 400},
+    {"key": "rare_1", "title": "Получить редкий номер", "description": "Получи номер редкости «Редкая» или выше", "target": 1, "reward": 800},
+]
+DAILY_STREAK_REWARDS = [1000, 1500, 2000, 2500, 3000, 3500, 5000]
+
+def daily_task_date(now=None):
+    return time.strftime("%Y-%m-%d", time.gmtime(now or time.time()))
+
+async def update_daily_task(database, uid, task_key):
+    if not any(item["key"] == task_key for item in DAILY_TASKS):
+        return
+    today = daily_task_date()
+    await database.prepare("""INSERT OR IGNORE INTO daily_task_progress
+        (user_id, task_date, task_key, progress, claimed) VALUES (?, ?, ?, 0, 0)""").bind(uid, today, task_key).run()
+    await database.prepare("""UPDATE daily_task_progress SET progress=MIN(progress+1, 1000000)
+        WHERE user_id=? AND task_date=? AND task_key=? AND claimed=0""").bind(uid, today, task_key).run()
+
+@app.get("/api/daily-streak")
+async def get_daily_streak(request: Request):
+    user = await current_user(request)
+    today = daily_task_date()
+    yesterday = time.strftime("%Y-%m-%d", time.gmtime(time.time()-86400))
+    row = await db(request).prepare("SELECT daily_streak, last_daily_claim_date FROM users WHERE user_id=?").bind(user["user_id"]).first()
+    last_date = row.get("last_daily_claim_date") or ""
+    streak = int(row.get("daily_streak") or 0)
+    if last_date not in (today, yesterday):
+        streak = 0
+    next_day = streak % 7 + 1
+    return {"streak": streak, "next_day": next_day, "reward": DAILY_STREAK_REWARDS[next_day-1], "claimed_today": last_date == today, "rewards": DAILY_STREAK_REWARDS}
+
+@app.post("/api/daily-streak/claim")
+async def claim_daily_streak(request: Request):
+    user = await current_user(request)
+    database = db(request)
+    today = daily_task_date()
+    yesterday = time.strftime("%Y-%m-%d", time.gmtime(time.time()-86400))
+    row = await database.prepare("SELECT daily_streak, last_daily_claim_date FROM users WHERE user_id=?").bind(user["user_id"]).first()
+    last_date = row.get("last_daily_claim_date") or ""
+    if last_date == today:
+        raise HTTPException(400, "Ежедневная награда уже получена.")
+    streak = int(row.get("daily_streak") or 0) + 1 if last_date == yesterday else 1
+    reward = DAILY_STREAK_REWARDS[(streak-1) % 7]
+    changed = await database.prepare("""UPDATE users SET daily_streak=?, last_daily_claim_date=?, coins=coins+?, xp=COALESCE(xp,0)+10
+        WHERE user_id=? AND COALESCE(last_daily_claim_date,'')<>?""").bind(streak, today, reward, user["user_id"], today).run()
+    if not (getattr(changed, "meta", None) and changed.meta.changes == 1):
+        raise HTTPException(400, "Ежедневная награда уже получена.")
+    return {"ok": True, "streak": streak, "reward": reward, "next_day": streak % 7 + 1}
+
+@app.get("/api/daily-tasks")
+async def get_daily_tasks(request: Request):
+    user = await current_user(request)
+    database = db(request)
+    today = daily_task_date()
+    for task in DAILY_TASKS:
+        await database.prepare("""INSERT OR IGNORE INTO daily_task_progress
+            (user_id, task_date, task_key, progress, claimed) VALUES (?, ?, ?, 0, 0)""").bind(user["user_id"], today, task["key"]).run()
+    rows = await database.prepare("""SELECT task_key, progress, claimed FROM daily_task_progress
+        WHERE user_id=? AND task_date=?""").bind(user["user_id"], today).all()
+    progress = {r["task_key"]: r for r in rows.results}
+    return {"date": today, "tasks": [{**task, "progress": int(progress.get(task["key"], {}).get("progress", 0)),
+        "completed": int(progress.get(task["key"], {}).get("progress", 0)) >= task["target"],
+        "claimed": bool(progress.get(task["key"], {}).get("claimed", 0))} for task in DAILY_TASKS]}
+
+@app.post("/api/daily-tasks/{task_key}/claim")
+async def claim_daily_task(task_key: str, request: Request):
+    user = await current_user(request)
+    task = next((item for item in DAILY_TASKS if item["key"] == task_key), None)
+    if not task:
+        raise HTTPException(404, "Задание не найдено")
+    today = daily_task_date()
+    database = db(request)
+    result = await database.prepare("""UPDATE daily_task_progress SET claimed=1
+        WHERE user_id=? AND task_date=? AND task_key=? AND progress>=? AND claimed=0""").bind(user["user_id"], today, task_key, task["target"]).run()
+    if not (getattr(result, "meta", None) and result.meta.changes == 1):
+        raise HTTPException(400, "Сначала выполни задание или награда уже получена")
+    await database.prepare("UPDATE users SET coins=coins+?, xp=COALESCE(xp,0)+10 WHERE user_id=?").bind(task["reward"], user["user_id"]).run()
+    return {"ok": True, "reward": task["reward"]}
+
+
 @app.get("/progress")
 async def progress():
     return HTMLResponse(PROGRESS_HTML)

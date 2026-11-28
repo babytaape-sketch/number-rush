@@ -1,0 +1,84 @@
+# NUMBER RUSH — Cloudflare staging runbook
+
+This is a staging-only deployment procedure. Render remains production until the
+staging acceptance checklist is complete and a separately approved cutover is
+scheduled.
+
+## Prerequisites
+
+- Wrangler authenticated to the intended Cloudflare account (npx wrangler login).
+- Access to the number-rush-staging Worker and number-rush-db D1 database.
+- Telegram bot token and webhook secret stored securely; never commit either.
+- Confirm the current Render bot process is not polling before changing the
+  Telegram webhook. Telegram long polling and webhooks must not be active at
+  the same time for one bot.
+
+## Build and local verification
+
+~~~bash
+npm install --global wrangler
+uv sync --dev
+uv run python -m compileall -q cloudflare
+uv run python -m unittest discover -s tests -v
+uv run pywrangler d1 migrations apply number-rush-db --local
+uv run pywrangler dev
+~~~
+
+In a second terminal, check http://127.0.0.1:8787/health. Expected:
+"ready": true, "database": "connected" and the required D1 tables.
+
+## Remote staging deployment
+
+1. Confirm the selected Cloudflare account and Worker name in wrangler.jsonc.
+2. Apply D1 migrations to the staging database only:
+
+   ~~~bash
+   uv run pywrangler d1 migrations apply number-rush-db --remote
+   ~~~
+
+3. Configure secrets interactively (do not put secret values in source control):
+
+   ~~~bash
+   npx wrangler secret put BOT_TOKEN
+   npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
+   ~~~
+
+4. Deploy the staging Worker:
+
+   ~~~bash
+   uv run pywrangler deploy
+   ~~~
+
+5. Verify the staging /health endpoint reports ready: true, then test the
+   frontend, Telegram initData authorization, spins, inventory, marketplace,
+   auction settlement, notifications and payment flows with test accounts.
+
+## Telegram webhook — do not switch production prematurely
+
+Only after an approved cutover, and after confirming the Render process has
+stopped polling, set the Telegram webhook to:
+
+https://number-rush-staging.babytaape.workers.dev/telegram/webhook
+
+Use Telegram's setWebhook method with the same TELEGRAM_WEBHOOK_SECRET
+configured on the Worker as secret_token. Verify getWebhookInfo afterwards.
+Do not perform this step while the Render bot is polling.
+
+## Acceptance checklist before production cutover
+
+- [ ] D1 remote migrations applied and schema verified.
+- [ ] Existing users, balances, plates, listings and transaction history
+      reconciled against the production database with a safe migration plan.
+- [ ] Telegram authentication tested with real Telegram WebApp initData.
+- [ ] Spin, shop, Stars invoice, pre-checkout, successful payment and refund
+      behavior tested end-to-end.
+- [ ] Fixed listings, bids, auto-bids, refunds and scheduled auction settlement
+      tested for concurrency and idempotency.
+- [ ] Notification delivery and retry behavior tested.
+- [ ] Frontend assets and every client API route smoke-tested.
+- [ ] Monitoring, rollback and a cutover window agreed.
+- [ ] Explicit approval received before changing the production bot/webhook.
+
+**Important:** D1 currently has a schema and test data only in the local CI
+environment. The production Render SQLite database has not been copied into D1.
+Do not point real users or payments at this staging database.

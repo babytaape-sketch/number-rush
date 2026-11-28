@@ -4,10 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "number-rush-cloudflare"
-version = "0.1.0"
-description = "Isolated Cloudflare Workers migration environment for NUMBER RUSH"
+version = "0.2.0"
+description = "NUMBER RUSH FastAPI migration for Cloudflare Workers"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+  "fastapi",
+]
 
 [tool.setuptools]
 packages = []

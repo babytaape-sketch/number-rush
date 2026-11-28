@@ -2197,7 +2197,8 @@ def market(authorization: str | None = Header(default=None)):
                 "SELECT * FROM auction_bids WHERE listing_id=?", (item["id"],)
             ).fetchall() if is_auction else []
             start_price = int(item.get("auction_start_price") or item["price"])
-            current_price, leader = auction_current_price(start_price, active_bids) if is_auction else (item["price"], None)
+            current_price, leader = auction_current_price(int(item["price"]), active_bids) if is_auction else (item["price"], None)
+            item["listing_id"] = item["id"]
             item["starting_price"] = start_price if is_auction else item["price"]
             item["current_price"] = current_price
             item["price"] = current_price

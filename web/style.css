@@ -4195,3 +4195,21 @@ header { margin-bottom: 8px; }
 .auction-bid-label { color:#d7b76e; font-size:10px; font-weight:900; letter-spacing:.5px; }
 .auction-bid-input { width:100%; min-height:48px; box-sizing:border-box; padding:0 13px; border:1px solid rgba(215,183,110,.48); border-radius:11px; outline:none; background:#0c1622; color:#f5f2e9; font:inherit; font-size:18px; font-weight:900; text-align:center; }
 .auction-bid-input:focus { border-color:#f0cf80; box-shadow:0 0 0 3px rgba(215,183,110,.13); }
+
+
+/* Market auctions quick filter */
+#market .collection-filter-heading {
+    justify-content: flex-start;
+}
+#market .market-auctions-toggle {
+    margin-left: 0;
+}
+#market .market-auctions-toggle.is-active {
+    border-color: #d7ad54;
+    color: #ffe0a0;
+    background: linear-gradient(180deg,#49391d,#302512);
+    box-shadow: 0 0 12px rgba(215,173,84,.16);
+}
+#market .market-auctions-toggle.is-active > span {
+    color: #ffd16b;
+}

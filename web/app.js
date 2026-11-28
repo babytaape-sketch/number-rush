@@ -768,7 +768,6 @@ function askMarketListing(plate) {
                         ${[1,2,3,4,5,6,7,8,9].map(n => `<button type="button" data-digit="${n}">${n}</button>`).join("")}
                         <button type="button" class="keypad-clear" data-clear="1">⌫</button>
                         <button type="button" data-digit="0">0</button>
-                        <button type="button" class="keypad-cancel" data-cancel="1">ОТМЕНА</button>
                     </div>
                     <button type="button" class="price-keypad-submit" data-submit="1">${listingType === "auction" ? "ВЫСТАВИТЬ НА АУКЦИОН" : "ВЫСТАВИТЬ НА ПРОДАЖУ"}</button>
                 </div>`;
@@ -778,7 +777,6 @@ function askMarketListing(plate) {
                 <div class="price-keypad-title">КАК ВЫСТАВИТЬ НОМЕР?</div>
                 <button type="button" class="price-keypad-submit" data-type="fixed">💰 ФИКСИРОВАННАЯ ЦЕНА</button>
                 <button type="button" class="price-keypad-submit" data-type="auction">🔨 АУКЦИОН</button>
-                <button type="button" class="keypad-cancel" data-cancel="1">ОТМЕНА</button>
             </div>`;
         overlay.addEventListener("click", event => {
             if (event.target === overlay || event.target.closest("[data-cancel]")) {

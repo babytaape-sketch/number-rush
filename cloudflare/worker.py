@@ -1005,6 +1005,97 @@ async def claim_daily_task(task_key: str, request: Request):
     return {"ok": True, "reward": task["reward"]}
 
 
+
+ACHIEVEMENTS = [
+    {"key": "collect_10", "title": "Первая коллекция", "description": "Получи 10 номеров в генераторе", "target": 10, "reward": 1750, "stat": "total_spins"},
+    {"key": "rare_5", "title": "Охотник за редкостью", "description": "Получи 5 номеров редкости «Редкая» или выше", "target": 5, "reward": 3500, "stat": "rare_plates"},
+    {"key": "spin_100", "title": "Крутильщик", "description": "Сделай 100 прокруток", "target": 100, "reward": 5250, "stat": "total_spins"},
+    {"key": "sell_10", "title": "Торговец", "description": "Продай 10 номеров через рынок или быструю продажу", "target": 10, "reward": 7000, "stat": "sales"},
+    {"key": "coins_10000", "title": "Богач", "description": "Накопи 100 000 рублей одновременно", "target": 100000, "reward": 10500, "stat": "coins"},
+    {"key": "spin_25", "title": "Разогрев", "description": "Сделай 25 прокруток", "target": 25, "reward": 1050, "stat": "total_spins"},
+    {"key": "spin_250", "title": "Без остановки", "description": "Сделай 250 прокруток", "target": 250, "reward": 8400, "stat": "total_spins"},
+    {"key": "spin_500", "title": "Мастер генератора", "description": "Сделай 500 прокруток", "target": 500, "reward": 17500, "stat": "total_spins"},
+    {"key": "spin_1000", "title": "Тысяча попыток", "description": "Сделай 1 000 прокруток", "target": 1000, "reward": 42000, "stat": "total_spins"},
+    {"key": "spin_2500", "title": "Легенда прокруток", "description": "Сделай 2 500 прокруток", "target": 2500, "reward": 105000, "stat": "total_spins"},
+    {"key": "rare_1", "title": "Первая удача", "description": "Получи первый номер редкости «Редкая» или выше", "target": 1, "reward": 700, "stat": "rare_plates"},
+    {"key": "rare_10", "title": "Коллекционер редкостей", "description": "Получи 10 номеров редкости «Редкая» или выше", "target": 10, "reward": 8400, "stat": "rare_plates"},
+    {"key": "rare_25", "title": "Ценитель редких серий", "description": "Получи 25 номеров редкости «Редкая» или выше", "target": 25, "reward": 21000, "stat": "rare_plates"},
+    {"key": "rare_50", "title": "Охотник за легендами", "description": "Получи 50 номеров редкости «Редкая» или выше", "target": 50, "reward": 52500, "stat": "rare_plates"},
+    {"key": "sell_1", "title": "Первая сделка", "description": "Продай первый номер через рынок или быструю продажу", "target": 1, "reward": 700, "stat": "sales"},
+    {"key": "sell_25", "title": "Активный продавец", "description": "Продай 25 номеров через рынок или быструю продажу", "target": 25, "reward": 17500, "stat": "sales"},
+    {"key": "sell_50", "title": "Король рынка", "description": "Продай 50 номеров через рынок или быструю продажу", "target": 50, "reward": 42000, "stat": "sales"},
+    {"key": "coins_250000", "title": "Крупный капитал", "description": "Накопи 250 000 рублей одновременно", "target": 250000, "reward": 21000, "stat": "coins"},
+    {"key": "coins_500000", "title": "Рублёвый магнат", "description": "Накопи 500 000 рублей одновременно", "target": 500000, "reward": 45500, "stat": "coins"},
+    {"key": "coins_1000000", "title": "Миллионер", "description": "Накопи 1 000 000 рублей одновременно", "target": 1000000, "reward": 105000, "stat": "coins"},
+]
+
+@app.get("/api/achievements")
+async def get_achievements(request: Request):
+    user = await current_user(request)
+    uid = user["user_id"]
+    database = db(request)
+    stats = await database.prepare("""SELECT coins,total_spins,rare_plates FROM users WHERE user_id=?""").bind(uid).first()
+    sales = await database.prepare("SELECT COUNT(*) AS n FROM market_transactions WHERE seller_id=?").bind(uid).first()
+    values = {"coins": int(stats.get("coins") or 0), "total_spins": int(stats.get("total_spins") or 0),
+              "rare_plates": int(stats.get("rare_plates") or 0), "sales": int(sales["n"])}
+    now = int(time.time())
+    for achievement in ACHIEVEMENTS:
+        if values[achievement["stat"]] >= achievement["target"]:
+            await database.prepare("""INSERT OR IGNORE INTO user_achievements
+                (user_id,achievement_key,unlocked_at,claimed) VALUES (?,?,?,0)""").bind(
+                    uid, achievement["key"], now).run()
+    rows = await database.prepare("""SELECT achievement_key,unlocked_at,claimed
+        FROM user_achievements WHERE user_id=?""").bind(uid).all()
+    saved = {r["achievement_key"]: dict(r) for r in rows.results}
+    return {"achievements": [{**item,
+        "progress": item["target"] if item["key"] in saved else min(values[item["stat"]], item["target"]),
+        "completed": item["key"] in saved,
+        "claimed": bool(saved.get(item["key"], {}).get("claimed", 0))}
+        for item in ACHIEVEMENTS]}
+
+
+@app.post("/api/achievements/{achievement_key}/claim")
+async def claim_achievement(achievement_key: str, request: Request):
+    user = await current_user(request)
+    achievement = next((item for item in ACHIEVEMENTS if item["key"] == achievement_key), None)
+    if not achievement:
+        raise HTTPException(404, "Достижение не найдено")
+    database = db(request)
+    results = await database.batch([
+        database.prepare("""UPDATE user_achievements SET claimed=1
+            WHERE user_id=? AND achievement_key=? AND claimed=0""").bind(user["user_id"], achievement_key),
+        database.prepare("""UPDATE users SET coins=coins+?,xp=COALESCE(xp,0)+25
+            WHERE user_id=? AND changes()=1""").bind(achievement["reward"], user["user_id"])
+    ])
+    if int((results[0].meta or {}).get("changes", 0)) != 1:
+        row = await database.prepare("""SELECT claimed FROM user_achievements
+            WHERE user_id=? AND achievement_key=?""").bind(user["user_id"], achievement_key).first()
+        if not row:
+            raise HTTPException(400, "Сначала выполни достижение")
+        raise HTTPException(400, "Награда уже получена")
+    return {"ok": True, "reward": achievement["reward"]}
+
+
+@app.post("/api/rescue-fund/claim")
+async def claim_rescue_fund(request: Request):
+    user = await current_user(request)
+    database = db(request)
+    now = int(time.time())
+    uid = user["user_id"]
+    changed = await database.prepare("""UPDATE users SET coins=coins+1000,rescue_fund_last_claim_at=?
+        WHERE user_id=? AND coins<1000
+        AND ? - COALESCE(rescue_fund_last_claim_at,0) >= 180
+        AND NOT EXISTS (SELECT 1 FROM plates WHERE owner_id=?)""").bind(now, uid, now, uid).run()
+    if int((changed.meta or {}).get("changes", 0)) != 1:
+        row = await database.prepare("SELECT coins,rescue_fund_last_claim_at FROM users WHERE user_id=?").bind(uid).first()
+        count = await database.prepare("SELECT COUNT(*) AS n FROM plates WHERE owner_id=?").bind(uid).first()
+        if int(row.get("coins") or 0) >= 1000 or int(count["n"]) > 0:
+            raise HTTPException(400, "Фонд спасения доступен, только если баланс меньше 1 000 монет и в коллекции нет номеров.")
+        seconds = max(0, 180 - (now - int(row.get("rescue_fund_last_claim_at") or 0)))
+        raise HTTPException(400, f"Повторно получить помощь можно через {seconds} сек.")
+    return {"ok": True, "coins_added": 1000, "cooldown_seconds": 180}
+
+
 @app.get("/progress")
 async def progress():
     return HTMLResponse(PROGRESS_HTML)

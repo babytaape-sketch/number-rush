@@ -1495,7 +1495,7 @@ async def telegram_webhook(request: Request):
             payload = json.loads(pre_checkout.get("invoice_payload") or "{}")
             package = STAR_PACKAGES.get(payload.get("package_id"))
             uid = str(payload.get("user_id") or "")
-            valid = bool(package and payload.get("package_id") != "plate_mythic"
+            valid = bool(package
                 and uid == str((pre_checkout.get("from") or {}).get("id"))
                 and pre_checkout.get("currency") == "XTR"
                 and int(pre_checkout.get("total_amount") or 0) == int(package["stars"])
@@ -1526,7 +1526,7 @@ async def telegram_webhook(request: Request):
             uid = str(payload.get("user_id") or "")
             sender_id = str((message.get("from") or {}).get("id") or "")
             charge_id = payment.get("telegram_payment_charge_id")
-            if (not package or payload.get("package_id") == "plate_mythic" or uid != sender_id
+            if (not package or uid != sender_id
                 or payment.get("currency") != "XTR"
                 or int(payment.get("total_amount") or 0) != int(package["stars"])
                 or int(payload.get("coins", -1)) != int(package["coins"]) or not charge_id):
@@ -1543,10 +1543,13 @@ async def telegram_webhook(request: Request):
                 processed = int((results[0].meta or {}).get("changes",0)) == 1
                 credited = int((results[1].meta or {}).get("changes",0)) == 1
                 if processed and not credited:
-                    await database.prepare("DELETE FROM star_payments WHERE telegram_charge_id=?").bind(str(charge_id)).run()
-                    return {"ok":True}
-                success_text = (f"Оплата прошла успешно! Начислено {int(package['coins']):,} рублей.".replace(",", " ")
-                    if processed else "Этот платёж уже был обработан.")
+                    refund = await telegram_api(env,"refundStarPayment",{
+                        "user_id":int(uid),"telegram_payment_charge_id":str(charge_id)})
+                    success_text = ("Не удалось зачислить платёж. Деньги возвращены."
+                        if refund else "Не удалось зачислить платёж. Обратись в поддержку для возврата.")
+                else:
+                    success_text = (f"Оплата прошла успешно! Начислено {int(package['coins']):,} рублей.".replace(",", " ")
+                        if processed else "Этот платёж уже был обработан.")
             else:
                 capacity_update = database.prepare("""UPDATE users SET legendary_spins_pending=COALESCE(legendary_spins_pending,0)+1
                     WHERE user_id=? AND changes()=1
@@ -1558,7 +1561,6 @@ async def telegram_webhook(request: Request):
                 processed = int((results[0].meta or {}).get("changes",0)) == 1
                 granted = int((results[1].meta or {}).get("changes",0)) == 1
                 if processed and not granted:
-                    await database.prepare("DELETE FROM star_payments WHERE telegram_charge_id=?").bind(str(charge_id)).run()
                     refund = await telegram_api(env,"refundStarPayment",{
                         "user_id":int(uid),"telegram_payment_charge_id":str(charge_id)})
                     success_text = ("Коллекция заполнена. Оплата за номер возвращена."

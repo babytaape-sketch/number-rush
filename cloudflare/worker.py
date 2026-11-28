@@ -38,7 +38,7 @@ async def current_user(request):
         auth_date = int(pairs.get("auth_date", "0"))
         if time.time() - auth_date > 86400 or auth_date > time.time() + 60:
             raise ValueError("expired")
-        data_check = "\\n".join(f"{k}={v}" for k, v in sorted(pairs.items()))
+        data_check = "\n".join(f"{k}={v}" for k, v in sorted(pairs.items()))
         secret_key = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
         expected = hmac.new(secret_key, data_check.encode(), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected, received_hash):

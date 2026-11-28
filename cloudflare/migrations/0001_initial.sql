@@ -122,3 +122,9 @@ CREATE TABLE IF NOT EXISTS user_achievements (
   claimed INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, achievement_key)
 );
+-- Composite indexes used by the high-traffic market and history queries.
+CREATE INDEX IF NOT EXISTS idx_listings_type_created ON listings(listing_type, created_at);
+CREATE INDEX IF NOT EXISTS idx_auction_bids_listing_active ON auction_bids(listing_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_notifications_pending ON market_notifications(delivered_at, id);
+CREATE INDEX IF NOT EXISTS idx_transactions_buyer_created ON market_transactions(buyer_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_transactions_seller_created ON market_transactions(seller_id, created_at);

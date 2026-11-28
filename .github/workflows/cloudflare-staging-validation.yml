@@ -36,6 +36,8 @@ jobs:
         run: uv run python -m unittest discover -s tests -v
       - name: Verify Pywrangler is available
         run: uv run pywrangler --help
+      - name: Apply D1 migrations to local database
+        run: uv run pywrangler d1 migrations apply number-rush-db --local
       - name: Boot local Worker and verify D1 migrations
         shell: bash
         run: |

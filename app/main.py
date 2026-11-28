@@ -2172,6 +2172,13 @@ def market(authorization: str | None = Header(default=None)):
             ).fetchone() if is_auction else None
             item["my_max_bid"] = int(my_bid["max_bid"]) if my_bid else None
             item["my_auto_bid"] = bool(my_bid["auto_bid"]) if my_bid else False
+            item["bid_history"] = [
+                {"amount": int(bid["amount"]), "is_auto": bool(bid["is_auto"]), "created_at": int(bid["created_at"])}
+                for bid in con.execute(
+                    "SELECT amount, is_auto, created_at FROM auction_bid_history WHERE listing_id=? ORDER BY id DESC LIMIT 5",
+                    (item["id"],)
+                ).fetchall()
+            ] if is_auction else []
             result.append(item)
         con.commit()
     return result
@@ -2280,7 +2287,7 @@ def bid_on_auction(listing_id: int, payload: AuctionBidRequest, authorization: s
                 VALUES (?, ?, ?, ?, 1, ?)""",
                 (listing_id, uid, payload.max_bid, now, int(payload.auto_bid))
             )
-        con.execute(
+        history_cursor = con.execute(
             """INSERT INTO auction_bid_history (listing_id, bidder_id, amount, is_auto, created_at)
             VALUES (?, ?, ?, ?, ?)""",
             (listing_id, uid, payload.max_bid, int(payload.auto_bid), now)
@@ -2292,6 +2299,7 @@ def bid_on_auction(listing_id: int, payload: AuctionBidRequest, authorization: s
         # Keep the live auction price so it never falls back to the starting price
         # after an outbid bidder's escrow has been released.
         con.execute("UPDATE listings SET price=? WHERE id=?", (current_price, listing_id))
+        con.execute("UPDATE auction_bid_history SET amount=? WHERE id=?", (current_price, history_cursor.lastrowid))
         for bid in active:
             if leader and bid["bidder_id"] != leader["bidder_id"]:
                 con.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (bid["max_bid"], bid["bidder_id"]))

@@ -2178,12 +2178,12 @@ def settle_due_market_listings(con, now=None):
         payout_text = f"{seller_payout:,}".replace(",", " ")
         queue_market_notification(
             con, winner["bidder_id"],
-            f"🏆 Вы выиграли аукцион NUMBER RUSH!\\nНомер: {plate_number}\\nИтоговая цена: {price_text} ₽.\\nНомер уже находится в вашей коллекции.",
+            f"🏆 Вы выиграли аукцион NUMBER RUSH!\nНомер: {plate_number}\nИтоговая цена: {price_text} ₽.\nНомер уже находится в вашей коллекции.",
             now
         )
         queue_market_notification(
             con, listing["seller_id"],
-            f"💰 Ваш номер {plate_number} продан на аукционе за {price_text} ₽.\\nНа баланс начислено: {payout_text} ₽ (комиссия рынка 5%).",
+            f"💰 Ваш номер {plate_number} продан на аукционе за {price_text} ₽.\nНа баланс начислено: {payout_text} ₽ (комиссия рынка 5%).",
             now
         )
         con.execute("UPDATE auction_bids SET is_active=0 WHERE listing_id=?", (listing["id"],))
@@ -2465,12 +2465,12 @@ def buy_listing(listing_id: int, authorization: str | None = Header(default=None
         notify_now = int(time.time())
         queue_market_notification(
             con, uid,
-            f"🛍️ Вы купили номер {sold_number} на рынке NUMBER RUSH за {sale_price_text} ₽.\\nНомер уже находится в вашей коллекции.",
+            f"🛍️ Вы купили номер {sold_number} на рынке NUMBER RUSH за {sale_price_text} ₽.\nНомер уже находится в вашей коллекции.",
             notify_now
         )
         queue_market_notification(
             con, listing["seller_id"],
-            f"💰 Ваш номер {sold_number} продан за {sale_price_text} ₽.\\nНа баланс начислено: {payout_text} ₽ (комиссия рынка 5%).",
+            f"💰 Ваш номер {sold_number} продан за {sale_price_text} ₽.\nНа баланс начислено: {payout_text} ₽ (комиссия рынка 5%).",
             notify_now
         )
         con.commit()

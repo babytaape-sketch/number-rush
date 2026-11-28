@@ -414,9 +414,15 @@ async def cancel_listing(listing_id: int, request: Request):
         raise HTTPException(404, "Объявление не найдено.")
     if listing["seller_id"] != user["user_id"]:
         raise HTTPException(403, "Можно снять только своё объявление.")
-    if listing["listing_type"] != "fixed":
-        raise HTTPException(409, "Управление аукционами пока не перенесено.")
-    deleted = await database.prepare("DELETE FROM listings WHERE id=? AND seller_id=? AND listing_type='fixed'").bind(listing_id, user["user_id"]).run()
+    if listing["listing_type"] == "auction":
+        history = await database.prepare("SELECT COUNT(*) AS n FROM auction_bid_history WHERE listing_id=?").bind(listing_id).first()
+        if int(history["n"]) > 0:
+            raise HTTPException(400, "Аукцион нельзя отменить после первой ставки.")
+        deleted = await database.prepare("""DELETE FROM listings WHERE id=? AND seller_id=? AND listing_type='auction'
+            AND NOT EXISTS(SELECT 1 FROM auction_bid_history WHERE listing_id=?)""").bind(
+                listing_id,user["user_id"],listing_id).run()
+    else:
+        deleted = await database.prepare("DELETE FROM listings WHERE id=? AND seller_id=? AND listing_type='fixed'").bind(listing_id, user["user_id"]).run()
     if int((deleted.meta or {}).get("changes", 0)) != 1:
         raise HTTPException(409, "Объявление уже изменилось.")
     return {"ok": True}

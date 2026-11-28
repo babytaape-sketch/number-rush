@@ -1460,7 +1460,7 @@ def generate_plate_details(forced_rarity=None, forced_region_code=None):
     if actual_rarity != rarity:
         # Защита от случайного несоответствия.
         # При покупке сохраняем запрошенную редкость при повторной генерации.
-        return generate_plate_details(forced_rarity)
+        return generate_plate_details(forced_rarity, forced_region_code)
 
     tags = get_plate_tags(letters, digits, region_code)
 

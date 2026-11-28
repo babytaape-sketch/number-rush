@@ -624,7 +624,7 @@ function renderMarket() {
                                 <div class="auction-market-info">
                                     <b>🔨 АУКЦИОН</b>
                                     <span>${p.bid_count} ставок · ${timeLabel}: <strong data-auction-countdown="${Number(p.auction_seconds_left || 0)}">${formatAuctionTime(p.auction_seconds_left)}</strong></span>
-                                    ${p.my_max_bid ? `<small>${p.my_is_leading ? "Вы лидируете" : "Ваша ставка"} · лимит ${formatRubles(p.my_max_bid)}</small>` : ""}
+                                    ${p.my_max_bid ? `<small>${p.my_is_leading ? "Вы лидируете" : p.my_auto_bid ? "Вас перебили · автоставка" : "Вас перебили"} · лимит ${formatRubles(p.my_max_bid)}</small>` : ""}
                                     ${p.bid_history?.length ? `<small>История ставок: ${p.bid_history.slice().reverse().map(bid => formatRubles(bid.amount)).join(" · ")}</small>` : ""}
                                 </div>` : ""}
                         </div>
@@ -765,8 +765,9 @@ function askMarketListing() {
 async function askAuctionBid(listingId, autoBid) {
     const listing = marketCache.find(item => Number(item.listing_id) === Number(listingId));
     if (!listing) return;
+    const nextStep = Math.max(1, Math.ceil(Number(listing.price) * 0.05));
     const minBid = listing.bid_count
-        ? Number(listing.price) + Math.max(1, Math.ceil(Number(listing.price) * 0.05))
+        ? Math.max(Number(listing.price) + nextStep, Number(listing.my_max_bid || 0) + 1)
         : Number(listing.price);
     const entered = await new Promise(resolve => {
         const overlay = document.createElement("div");
@@ -774,7 +775,7 @@ async function askAuctionBid(listingId, autoBid) {
         overlay.innerHTML = `
             <section class="price-keypad auction-bid-modal" role="dialog" aria-modal="true" aria-labelledby="auction-bid-title">
                 <div class="price-keypad-title" id="auction-bid-title">${autoBid ? "АВТОСТАВКА" : "СЛЕДУЮЩАЯ СТАВКА"}</div>
-                <p class="auction-bid-note">${autoBid ? "Укажи максимальную сумму. Система будет автоматически повышать твою ставку минимальным шагом 5%, не превышая лимит." : "Укажи максимальную сумму для этой ставки. Деньги резервируются, а при перебивании возвращаются после завершения торгов."}</p>
+                <p class="auction-bid-note">${autoBid ? "Укажи максимальную сумму. Система будет автоматически повышать твою ставку минимальным шагом 5%, не превышая лимит." : "Укажи сумму своей ставки. Если тебя перебьют, зарезервированные деньги сразу вернутся на баланс."}</p>
                 <label class="auction-bid-label" for="auction-bid-amount">Сумма, ₽ · минимум ${formatRubles(minBid)}</label>
                 <input id="auction-bid-amount" class="auction-bid-input" type="number" inputmode="numeric" min="${minBid}" max="10000000" step="1" value="${minBid}">
                 <button type="button" class="price-keypad-submit" data-submit-auction-bid="1">ПОДТВЕРДИТЬ СТАВКУ</button>

@@ -307,29 +307,6 @@ def purchase_region_choice(payload: RegionChoicePurchase, authorization: str | N
         con.commit()
     return {"success": True, "coins": new_balance, "region_code": code, "region_name": region_name, "price": REGION_CHOICE_PRICE}
 
-LEGENDARY_TEST_PRICE = 1  # Временная тестовая цена в игровых рублях
-
-@app.post("/api/shop/legendary-test-purchase")
-def purchase_legendary_test(authorization: str | None = Header(default=None)):
-    user = current_user(authorization)
-    uid = user["user_id"]
-    with db() as con:
-        con.execute("BEGIN IMMEDIATE")
-        row = con.execute("SELECT coins, legendary_spins_pending FROM users WHERE user_id=?", (uid,)).fetchone()
-        count = con.execute("SELECT COUNT(*) FROM plates WHERE owner_id=?", (uid,)).fetchone()[0]
-        if count + int(row["legendary_spins_pending"] or 0) >= MAX_COLLECTION_SIZE:
-            con.rollback()
-            raise HTTPException(400, "Коллекция заполнена или все свободные места уже заняты ожидающими спинами.")
-        if int(row["coins"] or 0) < LEGENDARY_TEST_PRICE:
-            con.rollback()
-            raise HTTPException(400, "Недостаточно игровых рублей. Нужно 1₽.")
-        con.execute("UPDATE users SET coins=coins-?, legendary_spins_pending=legendary_spins_pending+1 WHERE user_id=?", (LEGENDARY_TEST_PRICE, uid))
-        balance = int(row["coins"]) - LEGENDARY_TEST_PRICE
-        pending = int(row["legendary_spins_pending"] or 0) + 1
-        con.commit()
-    return {"success": True, "coins": balance, "price": LEGENDARY_TEST_PRICE, "legendary_spins_pending": pending, "message": "Легендарный спин готов. Нажми «Генерировать», чтобы запустить барабаны."}
-
-
 @app.get("/api/shop")
 def get_shop(authorization: str | None = Header(default=None)):
     current_user(authorization)
@@ -348,7 +325,11 @@ def create_star_invoice(package_id: str, authorization: str | None = Header(defa
                 "SELECT COUNT(*) FROM plates WHERE owner_id=?",
                 (user["user_id"],)
             ).fetchone()[0]
-        if count >= MAX_COLLECTION_SIZE:
+        pending = con.execute(
+            "SELECT legendary_spins_pending FROM users WHERE user_id=?",
+            (user["user_id"],)
+        ).fetchone()[0]
+        if count + int(pending or 0) >= MAX_COLLECTION_SIZE:
             raise HTTPException(400, "Коллекция заполнена: сначала освободи место для нового номера.")
     if not BOT_TOKEN:
         raise HTTPException(503, "Оплата Stars временно недоступна")
@@ -2307,7 +2288,11 @@ def telegram_polling():
                                     "SELECT COUNT(*) FROM plates WHERE owner_id=?",
                                     (str(payload["user_id"]),)
                                 ).fetchone()[0]
-                            valid = count < MAX_COLLECTION_SIZE
+                            pending = con.execute(
+                            "SELECT legendary_spins_pending FROM users WHERE user_id=?",
+                            (str(payload["user_id"]),)
+                        ).fetchone()[0]
+                        valid = count + int(pending or 0) < MAX_COLLECTION_SIZE
                     except Exception:
                         valid = False
                     telegram_request("answerPreCheckoutQuery", {
@@ -2368,18 +2353,14 @@ def telegram_polling():
                                                 "text": success_text
                                             })
                                             continue
-                                        plate = generate_plate_details(package["rarity"])
                                         con.execute(
-                                            "INSERT INTO plates(owner_id, number, rarity, created_at) VALUES (?, ?, ?, ?)",
-                                            (uid, plate["number"], plate["rarity"], int(time.time()))
-                                        )
-                                        con.execute(
-                                            "UPDATE users SET rare_plates=rare_plates+1 WHERE user_id=?",
+                                            "UPDATE users SET legendary_spins_pending=legendary_spins_pending+1 WHERE user_id=?",
                                             (uid,)
                                         )
                                         success_text = (
-                                            f"Оплата прошла успешно! В коллекцию добавлен "
-                                            f"{RARITY_NAMES[plate['rarity']].lower()} номер: {plate['number']}"
+                                            "Оплата прошла успешно! Легендарный спин готов. "
+                                            "Вернись в NUMBER RUSH и нажми золотую кнопку «Легендарный спин», "
+                                            "чтобы запустить барабаны и получить номер."
                                         )
                                 else:
                                     success_text = "Этот платёж уже был обработан."

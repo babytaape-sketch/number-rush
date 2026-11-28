@@ -420,7 +420,7 @@ async def bid_on_auction(listing_id: int, request: Request):
     statements.extend([
         database.prepare("UPDATE listings SET price=?,auction_started_at=COALESCE(auction_started_at,?),auction_ends_at=? WHERE id=? AND changes()=1").bind(predicted_price,now,end,listing_id),
         database.prepare("""INSERT INTO auction_bid_history(listing_id,bidder_id,amount,is_auto,created_at)
-            SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM listings WHERE id=? AND price=?)""").bind(listing_id,uid,predicted_price,int(auto_bid),now,listing_id,predicted_price)
+            SELECT ?,?,?,?,? WHERE changes()=1 AND EXISTS(SELECT 1 FROM listings WHERE id=? AND price=?)""").bind(listing_id,uid,predicted_price,int(auto_bid),now,listing_id,predicted_price)
     ])
     results=await database.batch(statements)
     if int((results[0].meta or {}).get("changes",0))!=1:

@@ -2128,8 +2128,7 @@ def settle_due_market_listings(con, now=None):
         if not listing["auction_ends_at"] or int(listing["auction_ends_at"]) > now:
             continue
 
-        start_price = int(listing["auction_start_price"] or listing["price"])
-        final_price, winner = auction_current_price(start_price, active_bids)
+        final_price, winner = auction_current_price(int(listing["price"]), active_bids)
         if not winner:
             continue
         # Возвращаем оставшиеся резервы; победитель платит только итоговую цену.
@@ -2301,7 +2300,7 @@ def bid_on_auction(listing_id: int, payload: AuctionBidRequest, authorization: s
         existing = con.execute(
             "SELECT * FROM auction_bids WHERE listing_id=? AND bidder_id=?", (listing_id, uid)
         ).fetchone()
-        minimum = start_price if not active else current_price + auction_min_step(current_price)
+        minimum = (int(listing["price"]) if listing["auction_started_at"] else start_price) if not active else current_price + auction_min_step(current_price)
         if existing and int(existing["is_active"]):
             minimum = max(minimum, int(existing["max_bid"]) + 1)
         if payload.max_bid < minimum:

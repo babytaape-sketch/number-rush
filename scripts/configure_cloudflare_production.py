@@ -2,7 +2,8 @@
 """Create/reuse the dedicated production D1 database and write production Wrangler config.
 
 This runs only in the protected GitHub Actions production-deploy workflow.
-It never reads, copies, or modifies the staging D1 database.
+It never reads, copies, or modifies the staging D1 database. It is safe to rerun:
+an existing production database is reused by its exact name.
 """
 from __future__ import annotations
 

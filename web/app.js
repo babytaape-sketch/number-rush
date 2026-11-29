@@ -1947,7 +1947,7 @@ async function refresh({ afterSpin = false } = {}) {
         renderMarket();
         renderLeaderboard(leaderboard);
         renderDailyStreak(dailyStreak);
-        renderShop(shopPackages, regionOptions, me.next_region_code || null, collectionSlots);
+        renderShop(shopPackages, regionOptions, me.preferred_region_code || me.next_region_code || null, collectionSlots);
     }
 }
 

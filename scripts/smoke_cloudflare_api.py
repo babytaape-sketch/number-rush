@@ -119,8 +119,9 @@ def main():
     assert sold["ok"] is True and sold["coins_added"] > 0, sold
     assert call("/api/collection") == []
 
-    # Invalid pagination parameters must be rejected cleanly.
-    call("/api/market?limit=0", expected=400)
+    # Page size is clamped to the supported range; malformed cursors are rejected.
+    clamped_page = call("/api/market?limit=0")
+    assert isinstance(clamped_page, dict) and isinstance(clamped_page.get("items"), list), clamped_page
     call("/api/market?before_id=not-an-integer", expected=400)
 
     # The free-spin cooldown is enforced after the first successful spin.

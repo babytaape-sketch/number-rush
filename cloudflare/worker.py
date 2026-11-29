@@ -11,7 +11,7 @@ from js import fetch, Object
 from pyodide.ffi import to_js
 from plate_knowledge import analyze_standard_plate, market_plate_tags
 from telegram_auth import validate_telegram_init_data
-from payment_logic import validate_star_payment
+from payment_logic import validate_star_payment  # shared pre-checkout and charge validation
 
 app = FastAPI(title="NUMBER RUSH API", docs_url=None, redoc_url=None)
 

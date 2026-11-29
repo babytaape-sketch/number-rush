@@ -64,6 +64,7 @@ def main() -> None:
     config = json.loads(CONFIG.read_text(encoding="utf-8"))
     config["name"] = "number-rush-production"
     config.setdefault("vars", {})["WEB_APP_URL"] = "https://number-rush-production.babytaape.workers.dev"
+    config["vars"]["APP_ENV"] = "production"
     bindings = config.get("d1_databases", [])
     if len(bindings) != 1:
         raise SystemExit("Expected exactly one D1 binding in wrangler.jsonc")

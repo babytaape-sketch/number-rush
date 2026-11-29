@@ -1553,22 +1553,10 @@ function renderShop(packages, regionOptions = [], pendingRegionCode = null, inve
 
     const regionRoot = $("shop-region-choice");
     if (regionRoot) {
-        if (pendingRegionCode) {
-            regionRoot.innerHTML = `
-                <div class="hero-region-compact is-pending">
-                    <span>РЕГИОН ${escapeHtml(pendingRegionCode)}</span>
-                    <small>Выбран</small>
-                </div>`;
-        } else {
-            const options = (regionOptions || []).map(item =>
-                `<option value="${escapeHtml(item.code)}">${escapeHtml(item.code)} · ${escapeHtml(item.name)}</option>`
-            ).join("");
-            regionRoot.innerHTML = `
-                <div class="hero-region-compact">
-                    <select id="shop-region-select" class="shop-region-select" aria-label="Выбрать регион">${options}</select>
-                    <button type="button" class="shop-buy-button shop-region-buy" data-buy-region-choice>ВЫБРАТЬ</button>
-                </div>`;
-        }
+        regionRoot.innerHTML = `
+            <button type="button" class="shop-buy-button hero-region-open" data-open-region-picker>
+                ${pendingRegionCode ? `РЕГИОН ${escapeHtml(pendingRegionCode)}` : "ВЫБРАТЬ РЕГИОН"}
+            </button>`;
     }
 
     platesRoot.innerHTML = platePackages.map(pack => {
@@ -1598,14 +1586,12 @@ $("hero")?.addEventListener("input", event => {
     const search = event.target.value.trim().toLocaleLowerCase("ru");
     const select = $("shop-region-select");
     const options = Array.from(select?.options || []);
-    let firstVisible = null;
     let visibleCount = 0;
     for (const option of options) {
         const matches = !search || option.textContent.toLocaleLowerCase("ru").includes(search) || option.value.toLocaleLowerCase("ru").includes(search);
         option.hidden = !matches;
-        if (matches) { visibleCount++; if (!firstVisible) firstVisible = option; }
+        if (matches) visibleCount++;
     }
-    if (select?.selectedOptions[0]?.hidden && firstVisible) select.value = firstVisible.value;
     const empty = $("shop-region-no-results");
     if (empty) empty.hidden = visibleCount > 0;
 });
@@ -1635,6 +1621,33 @@ $("shop")?.addEventListener("click", event => {
 
 
 $("hero")?.addEventListener("click", event => {
+    const openButton = event.target.closest("[data-open-region-picker]");
+    if (openButton) {
+        const regionRoot = $("shop-region-choice");
+        if (!regionRoot || regionRoot.querySelector(".region-picker-overlay")) return;
+        const options = (regionOptions || []).map(item =>
+            `<option value="${escapeHtml(item.code)}" ${String(item.code) === String(pendingRegionCode || "") ? "selected" : ""}>${escapeHtml(item.code)} · ${escapeHtml(item.name)}</option>`
+        ).join("");
+        regionRoot.insertAdjacentHTML("beforeend", `
+            <div class="region-picker-overlay">
+                <div class="region-picker-modal" role="dialog" aria-modal="true" aria-label="Выбор региона">
+                    <div class="region-picker-heading">ВЫБОР РЕГИОНА</div>
+                    <input id="shop-region-search" class="region-picker-search" type="search" placeholder="Поиск региона или кода…" autocomplete="off">
+                    <select id="shop-region-select" class="region-picker-select" size="7" aria-label="Список регионов">${options}</select>
+                    <div id="shop-region-no-results" class="region-picker-empty" hidden>Ничего не найдено</div>
+                    <div class="region-picker-actions">
+                        <button type="button" class="region-picker-cancel" data-close-region-picker>ОТМЕНА</button>
+                        <button type="button" class="shop-buy-button shop-region-buy" data-buy-region-choice>ВЫБРАТЬ</button>
+                    </div>
+                </div>
+            </div>`);
+        regionRoot.querySelector("#shop-region-search")?.focus();
+        return;
+    }
+    if (event.target.closest("[data-close-region-picker]") || event.target.classList.contains("region-picker-overlay")) {
+        $("shop-region-choice")?.querySelector(".region-picker-overlay")?.remove();
+        return;
+    }
     const regionButton = event.target.closest("[data-buy-region-choice]");
     if (regionButton) purchaseRegionChoice(regionButton);
 });

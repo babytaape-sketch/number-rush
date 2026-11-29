@@ -28,7 +28,13 @@ TABLES = (
 
 
 def run(command: list[str]) -> str:
-    result = subprocess.run(command, check=True, capture_output=True, text=True)
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(
+            "Command failed: " + " ".join(command)
+            + "\\nstdout:\\n" + result.stdout
+            + "\\nstderr:\\n" + result.stderr
+        )
     return result.stdout.strip()
 
 

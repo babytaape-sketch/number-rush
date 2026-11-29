@@ -99,3 +99,5 @@ jobs:
           assert result.get("ok") is True and url == expected, result
           print("Verified Telegram menu button opens Cloudflare production.")
           PY
+
+# Retry guarded cutover after production Worker secret refresh.

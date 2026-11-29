@@ -14,6 +14,7 @@ from pyodide.ffi import to_js
 from plate_knowledge import analyze_standard_plate, market_plate_tags
 from telegram_auth import validate_telegram_init_data
 from payment_logic import validate_star_payment  # shared pre-checkout and charge validation
+from leaderboard import LEADERBOARD_QUERY, build_rankings, build_best_plate_ranking
 
 app = FastAPI(title="NUMBER RUSH API", docs_url=None, redoc_url=None)
 
@@ -175,18 +176,23 @@ async def me(request: Request):
     user = await current_user(request)
     database = db(request)
     uid = user["user_id"]
-    count = await database.prepare("SELECT COUNT(*) AS n FROM plates WHERE owner_id=?").bind(uid).first()
-    rarest = await database.prepare("""SELECT number, rarity FROM plates WHERE owner_id=?
-        ORDER BY CASE rarity WHEN 'Mythic' THEN 5 WHEN 'Legendary' THEN 5 WHEN 'Epic' THEN 4 WHEN 'Rare' THEN 3 WHEN 'Uncommon' THEN 2 ELSE 1 END DESC, id DESC LIMIT 1""").bind(uid).first()
-    sales = await database.prepare("SELECT COUNT(*) AS n FROM market_transactions WHERE seller_id=?").bind(uid).first()
-    purchases = await database.prepare("SELECT COUNT(*) AS n FROM market_transactions WHERE buyer_id=?").bind(uid).first()
+    stats = await database.prepare("""SELECT
+        (SELECT COUNT(*) FROM plates WHERE owner_id=u.user_id) AS collection_count,
+        (SELECT json_object('number',number,'rarity',rarity) FROM plates WHERE owner_id=u.user_id
+            ORDER BY CASE rarity WHEN 'Mythic' THEN 5 WHEN 'Legendary' THEN 5 WHEN 'Epic' THEN 4 WHEN 'Rare' THEN 3 WHEN 'Uncommon' THEN 2 ELSE 1 END DESC, id DESC LIMIT 1) AS rarest_plate_json,
+        (SELECT COUNT(*) FROM market_transactions WHERE seller_id=u.user_id) AS sales_count,
+        (SELECT COUNT(*) FROM market_transactions WHERE buyer_id=u.user_id) AS purchases_count
+        FROM users u WHERE u.user_id=?""").bind(uid).first()
+    if not stats:
+        raise HTTPException(404, "Игрок не найден")
+    rarest = json.loads(stats["rarest_plate_json"]) if stats.get("rarest_plate_json") else None
     now = int(time.time())
     last_free = int(user.get("last_free_spin_at") or 0)
     return {
         "id": uid, "username": user["username"], "coins": user["coins"], "spins": user["spins"],
-        "total_spins": user.get("total_spins", 0), "collection_count": count["n"],
+        "total_spins": user.get("total_spins", 0), "collection_count": int(stats["collection_count"] or 0),
         "collection_limit": int(user.get("inventory_slots") or 10), "created_at": user["created_at"],
-        "rarest_plate": dict(rarest) if rarest else None, "purchases_count": purchases["n"], "sales_count": sales["n"],
+        "rarest_plate": rarest, "purchases_count": int(stats["purchases_count"] or 0), "sales_count": int(stats["sales_count"] or 0),
         **level_info(user.get("xp", 0)), "free_spin_available": now-last_free >= 86400,
         "free_spin_seconds": max(0, 86400-(now-last_free)),
         "bonus_spin_progress": int(user.get("bonus_spin_progress") or 0),
@@ -728,14 +734,13 @@ async def purchase_inventory_slots(request: Request):
 @app.get("/api/leaderboard")
 async def leaderboard(request: Request):
     user = await current_user(request)
-    rows = await db(request).prepare("""SELECT user_id, username, photo_url, coins, total_spins, COALESCE(xp,0) AS xp
-        FROM users ORDER BY coins DESC, total_spins DESC, username COLLATE NOCASE ASC""").all()
-    players = [dict(row) for row in rows.results]
-    def ranking(field, limit=10):
-        ordered = sorted(players, key=lambda x: (-int(x.get(field) or 0), str(x["username"]).lower()))
-        values = [{"rank": i+1, "user_id": p["user_id"], "username": p["username"], "avatar_url": p.get("photo_url"), "value": int(p.get(field) or 0), **({"title": level_info(p.get("xp"))["title"]} if field == "xp" else {}), "is_me": p["user_id"] == user["user_id"]} for i,p in enumerate(ordered)]
-        return {"top": values[:limit], "my_rank": next((x for x in values if x["is_me"]), None)}
-    return {"money": ranking("coins"), "spins": ranking("total_spins"), "xp": ranking("xp"), "best_plate": {"top": [], "my_rank": None}, "total_players": len(players)}
+    database = db(request)
+    ranked_rows = await database.prepare(LEADERBOARD_QUERY).bind(user["user_id"]).all()
+    rankings, total_players = build_rankings(ranked_rows.results, user["user_id"], level_info)
+    plate_rows = await database.prepare("""SELECT p.owner_id, p.number, p.rarity, u.username, u.photo_url
+        FROM plates p JOIN users u ON u.user_id=p.owner_id ORDER BY p.id ASC""").all()
+    best_plate = build_best_plate_ranking(plate_rows.results, user["user_id"], leaderboard_plate_value, RARITY_NAMES)
+    return {**rankings, "best_plate": best_plate, "total_players": total_players}
 
 
 
@@ -1206,6 +1211,64 @@ def plate_value(number, rarity):
     if len(region)==3: value *= 1.12
     if region in {"77","97","99","177","197","199","777","799"}: value *= 1.2
     value *= 1 + min(len(get_plate_tags(letters,digits,region)),5)*0.056
+    return max(100,int(round(value/50)*50))
+
+
+def legacy_plate_tags(letters, digits, region_code=None):
+    """Match Render's legacy valuation tags without changing market pricing."""
+    tags = []
+    if len(set(digits)) == 1:
+        tags.append("Три одинаковые цифры")
+    elif digits[0] == digits[2]:
+        tags.append("Зеркальные цифры")
+    if digits in LADDER_DIGITS:
+        tags.append("Цифровая лесенка")
+    if digits in SPECIAL_DIGITS:
+        tags.append("Особая комбинация")
+    is_round_hundred = digits.endswith("00")
+    if digits.startswith("00") or is_round_hundred:
+        tags.append("Круглые сотни" if is_round_hundred else "Круглые цифры")
+    if (digits[0] == digits[1] or digits[1] == digits[2]) and not is_round_hundred:
+        if len(set(digits)) != 1:
+            tags.append("Парные цифры")
+    if region_code and is_special_series(letters, region_code):
+        tags.append("Специальная серия")
+    elif letters in SPECIAL_SERIES:
+        tags.append("Известная серия")
+    elif letters in GOLD_SERIES:
+        tags.append("Тройные буквы")
+    if letters in WORD_SERIES:
+        tags.append("Словесная серия")
+    if (letters[0] == letters[1] or letters[1] == letters[2]) and letters not in GOLD_SERIES:
+        tags.append("Повтор букв")
+    return tags
+
+
+def leaderboard_plate_value(number, rarity):
+    """Mirror Render's calculate_plate_value; isolated from market/economy pricing."""
+    base = {"Common":504,"Uncommon":1008,"Rare":2016,"Epic":4200,"Legendary":11200,"Mythic":11200}
+    parts = str(number).strip().split()
+    if len(parts) != 2 or len(parts[0]) != 6:
+        return base.get(rarity,90)
+    body, region = parts
+    letters, digits = body[0]+body[4:6], body[1:4]
+    value = float(base.get(rarity,90))
+    if len(set(digits)) == 1: value *= 1.5646
+    elif digits in SPECIAL_DIGITS: value *= 2.2
+    elif digits in LADDER_DIGITS: value *= 1.423
+    elif digits[0] == digits[2]: value *= 1.39
+    elif digits[0] == digits[1] or digits[1] == digits[2]: value *= 1.18
+    if digits in {"007","100","777","888","999"}: value *= 1.145
+    if letters in SPECIAL_SERIES and region in SPECIAL_SERIES[letters]: value *= 1.98
+    elif letters in GOLD_SERIES: value *= 1.8
+    elif letters in WORD_SERIES: value *= 1.32
+    elif len(set(letters)) == 1: value *= 1.6
+    elif letters[0] == letters[1] or letters[1] == letters[2]: value *= 1.2
+    region_name = next((name for name,codes in REGIONS.items() if region in codes), "")
+    value *= 1 + min(REGION_WEIGHTS.get(region_name,1),12)*0.025
+    if len(region)==3: value *= 1.12
+    if region in {"77","97","99","177","197","199","777","799"}: value *= 1.2
+    value *= 1 + min(len(legacy_plate_tags(letters,digits,region)),5)*0.056
     return max(100,int(round(value/50)*50))
 
 

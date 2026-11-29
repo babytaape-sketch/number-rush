@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .plate_knowledge import analyze_standard_plate
+from cloudflare.leaderboard import LEADERBOARD_QUERY, build_rankings, build_best_plate_ranking
 
 
 load_dotenv()
@@ -1610,24 +1611,22 @@ def me(authorization: str | None = Header(default=None)):
     uid = user["user_id"]
 
     with db() as con:
-        count = con.execute(
-            "SELECT COUNT(*) n FROM plates WHERE owner_id=?", (uid,)
-        ).fetchone()["n"]
-        rarest = con.execute(
-            """SELECT number, rarity FROM plates WHERE owner_id=?
-            ORDER BY CASE rarity WHEN 'Mythic' THEN 5
-            WHEN 'Legendary' THEN 5 WHEN 'Epic' THEN 4
-            WHEN 'Rare' THEN 3 WHEN 'Uncommon' THEN 2 ELSE 1 END DESC,
-            id DESC LIMIT 1""", (uid,)
-        ).fetchone()
-        sales = con.execute(
-            "SELECT COUNT(*) n FROM market_transactions WHERE seller_id=?", (uid,)
-        ).fetchone()["n"]
-        purchases = con.execute(
-            "SELECT COUNT(*) n FROM market_transactions WHERE buyer_id=?", (uid,)
-        ).fetchone()["n"]
         row = con.execute(
-            "SELECT last_free_spin_at, total_spins, bonus_spin_progress, bonus_spins_pending, legendary_spins_pending, xp, next_region_code, inventory_slots FROM users WHERE user_id=?", (uid,)
+            """SELECT u.last_free_spin_at, u.total_spins, u.bonus_spin_progress,
+                u.bonus_spins_pending, u.legendary_spins_pending, u.xp,
+                u.next_region_code, u.inventory_slots, u.rescue_fund_last_claim_at,
+                (SELECT COUNT(*) FROM plates WHERE owner_id=u.user_id) AS collection_count,
+                (SELECT number FROM plates WHERE owner_id=u.user_id
+                    ORDER BY CASE rarity WHEN 'Mythic' THEN 5 WHEN 'Legendary' THEN 5
+                    WHEN 'Epic' THEN 4 WHEN 'Rare' THEN 3 WHEN 'Uncommon' THEN 2 ELSE 1 END DESC,
+                    id DESC LIMIT 1) AS rarest_number,
+                (SELECT rarity FROM plates WHERE owner_id=u.user_id
+                    ORDER BY CASE rarity WHEN 'Mythic' THEN 5 WHEN 'Legendary' THEN 5
+                    WHEN 'Epic' THEN 4 WHEN 'Rare' THEN 3 WHEN 'Uncommon' THEN 2 ELSE 1 END DESC,
+                    id DESC LIMIT 1) AS rarest_rarity,
+                (SELECT COUNT(*) FROM market_transactions WHERE seller_id=u.user_id) AS sales_count,
+                (SELECT COUNT(*) FROM market_transactions WHERE buyer_id=u.user_id) AS purchases_count
+            FROM users u WHERE u.user_id=?""", (uid,)
         ).fetchone()
 
     level_info = player_level_info(row["xp"])
@@ -1635,9 +1634,9 @@ def me(authorization: str | None = Header(default=None)):
     return {
         "id": uid, "username": user["username"], "coins": user["coins"],
         "spins": user["spins"], "total_spins": row["total_spins"],
-        "collection_count": count, "collection_limit": int(row["inventory_slots"] or DEFAULT_COLLECTION_SLOTS), "created_at": user["created_at"],
-        "rarest_plate": dict(rarest) if rarest else None,
-        "purchases_count": purchases, "sales_count": sales,
+        "collection_count": int(row["collection_count"]), "collection_limit": int(row["inventory_slots"] or DEFAULT_COLLECTION_SLOTS), "created_at": user["created_at"],
+        "rarest_plate": ({"number": row["rarest_number"], "rarity": row["rarest_rarity"]} if row["rarest_number"] else None),
+        "purchases_count": int(row["purchases_count"]), "sales_count": int(row["sales_count"]),
         **level_info,
         "free_spin_available": seconds_left == 0,
         "free_spin_seconds": seconds_left,
@@ -1679,84 +1678,16 @@ def get_leaderboard(authorization: str | None = Header(default=None)):
     user = current_user(authorization)
 
     with db() as con:
-        rows = con.execute(
-            """SELECT user_id, username, photo_url, coins, total_spins, COALESCE(xp, 0) AS xp
-            FROM users
-            ORDER BY coins DESC, total_spins DESC, username COLLATE NOCASE ASC"""
+        ranked_rows = con.execute(LEADERBOARD_QUERY, (user["user_id"],)).fetchall()
+        plate_rows = con.execute(
+            """SELECT p.owner_id, p.number, p.rarity, u.username, u.photo_url
+            FROM plates p JOIN users u ON u.user_id=p.owner_id ORDER BY p.id ASC"""
         ).fetchall()
 
-    players = [dict(row) for row in rows]
+    rankings, total_players = build_rankings(ranked_rows, user["user_id"], player_level_info)
+    best_plate = build_best_plate_ranking(plate_rows, user["user_id"], calculate_plate_value, RARITY_NAMES)
+    return {**rankings, "best_plate": best_plate, "total_players": total_players}
 
-    def make_ranking(field, limit=10):
-        ordered = sorted(
-            players,
-            key=lambda item: (-int(item[field] or 0), str(item["username"]).lower())
-        )
-        result = [
-            {
-                "rank": index + 1,
-                "user_id": item["user_id"],
-                "username": item["username"],
-                "avatar_url": item["photo_url"],
-                "value": int(item[field] or 0),
-                **({"title": player_level_info(item["xp"])["title"]} if field == "xp" else {}),
-                "is_me": item["user_id"] == user["user_id"],
-            }
-            for index, item in enumerate(ordered)
-        ]
-        return {
-            "top": result[:limit],
-            "my_rank": next((item for item in result if item["is_me"]), None),
-        }
-
-    plate_rows = con.execute(
-        """SELECT p.owner_id, p.number, p.rarity, u.username, u.photo_url
-        FROM plates p JOIN users u ON u.user_id=p.owner_id"""
-    ).fetchall()
-    best_by_player = {}
-    for plate in plate_rows:
-        value = calculate_plate_value(plate["number"], plate["rarity"])
-        current = best_by_player.get(plate["owner_id"])
-        if current is None or value > current["value"]:
-            best_by_player[plate["owner_id"]] = {
-                "user_id": plate["owner_id"],
-                "username": plate["username"],
-                "avatar_url": plate["photo_url"],
-                "number": plate["number"],
-                "rarity": plate["rarity"],
-                "rarity_ru": RARITY_NAMES.get(plate["rarity"], plate["rarity"]),
-                "value": value,
-            }
-
-    best_ordered = sorted(
-        best_by_player.values(),
-        key=lambda item: (-item["value"], str(item["username"]).lower())
-    )
-    best_result = [
-        {
-            "rank": index + 1,
-            "user_id": item["user_id"],
-            "username": item["username"],
-            "avatar_url": item["avatar_url"],
-            "number": item["number"],
-            "rarity": item["rarity"],
-            "rarity_ru": item["rarity_ru"],
-            "value": item["value"],
-            "is_me": item["user_id"] == user["user_id"],
-        }
-        for index, item in enumerate(best_ordered)
-    ]
-
-    return {
-        "money": make_ranking("coins"),
-        "spins": make_ranking("total_spins"),
-        "xp": make_ranking("xp"),
-        "best_plate": {
-            "top": best_result[:10],
-            "my_rank": next((item for item in best_result if item["is_me"]), None),
-        },
-        "total_players": len(players),
-    }
 
 @app.get("/api/player/{player_id}")
 def get_public_player(player_id: str, authorization: str | None = Header(default=None)):

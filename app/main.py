@@ -1311,7 +1311,9 @@ def get_plate_tags(letters, digits, region_code=None):
         tags.append("Известная серия")
     if letters in GOLD_SERIES and "Три одинаковые буквы" not in tags:
         tags.append("Тройные буквы")
-    if letters in WORD_SERIES and not any("Буквенное сочетание:" in tag for tag in tags):
+    # Word-series classification is an independent game feature.
+    # Keep it visible even when lexical analysis also recognizes the letters.
+    if letters in WORD_SERIES:
         tags.append("Словесная серия")
     if letters == "МУР":
         tags.append("МУР — Московский уголовный розыск")

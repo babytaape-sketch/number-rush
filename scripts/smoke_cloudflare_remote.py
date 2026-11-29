@@ -11,10 +11,9 @@ import hashlib
 import hmac
 import json
 import os
+import subprocess
 import time
-from urllib.error import HTTPError
 from urllib.parse import parse_qsl, urlencode
-from urllib.request import Request, urlopen
 
 BASE = os.environ.get("BASE_URL", "https://number-rush-staging.babytaape.workers.dev").rstrip("/")
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
@@ -38,15 +37,20 @@ def make_init_data(user_id: int = USER_ID) -> str:
 
 
 def call(path: str, init_data: str | None = None, expected: int = 200):
-    headers = {"Accept": "application/json"}
+    # Use the system curl binary: Cloudflare's browser-signature protection
+    # blocks Python urllib's TLS fingerprint on this endpoint.
+    config = [f'url = "{BASE + path}"', 'header = "Accept: application/json"', 'max-time = 20']
     if init_data is not None:
-        headers["Authorization"] = "tma " + init_data
-    request = Request(BASE + path, headers=headers, method="GET")
-    try:
-        with urlopen(request, timeout=20) as response:
-            status, raw = response.status, response.read()
-    except HTTPError as exc:
-        status, raw = exc.code, exc.read()
+        config.append(f'header = "Authorization: tma {init_data}"')
+    result = subprocess.run(
+        ["curl", "--silent", "--show-error", "--config", "-", "--output", "-", "--write-out", "\\n%{http_code}"],
+        input="\\n".join(config) + "\\n",
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    body, status_text = result.stdout.rsplit("\\n", 1)
+    status, raw = int(status_text), body.encode("utf-8")
     if status != expected:
         raise AssertionError(
             f"GET {path}: expected HTTP {expected}, got {status}: "

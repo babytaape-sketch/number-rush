@@ -1,4 +1,5 @@
 """NUMBER RUSH: Cloudflare Workers ASGI API backed by D1."""
+# Staging rollout marker: keep production isolated until staging verification passes.
 import hashlib
 import hmac
 import json

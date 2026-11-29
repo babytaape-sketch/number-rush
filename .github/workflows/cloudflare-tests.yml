@@ -7,6 +7,8 @@ on:
       - "cloudflare/**"
       - "tests/test_cloudflare_*.py"
       - "tests/test_sqlite_d1_export.py"
+      - "tests/test_backup_sqlite_readonly.py"
+      - "scripts/backup_sqlite_readonly.py"
       - "scripts/export_sqlite_to_d1.py"
       - ".github/workflows/cloudflare-tests.yml"
   pull_request:
@@ -28,4 +30,4 @@ jobs:
         with:
           python-version: "3.13"
       - name: Run isolated payment and auction tests
-        run: python -m unittest tests.test_cloudflare_stars_payments tests.test_cloudflare_auction_settlement tests.test_sqlite_d1_export
+        run: python -m unittest tests.test_cloudflare_stars_payments tests.test_cloudflare_auction_settlement tests.test_sqlite_d1_export tests.test_backup_sqlite_readonly

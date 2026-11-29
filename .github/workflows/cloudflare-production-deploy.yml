@@ -95,6 +95,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ -f wrangler.jsonc ]; then
+          if [ -f wrangler.jsonc ] && grep -q '"name": "number-rush-production"' wrangler.jsonc; then
             wrangler d1 execute number-rush-production-db --remote --command="DELETE FROM users WHERE user_id = '4500000000000001';"
+          else
+            echo "Production config was not created; no cleanup needed."
           fi

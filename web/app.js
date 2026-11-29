@@ -971,22 +971,30 @@ $("collection-select-toggle")?.addEventListener("click", () => {
 });
 
 $("collection-bulk-sell")?.addEventListener("click", async () => {
+    const button = $("collection-bulk-sell");
     const plates = collectionCache.filter(p => selectedCollectionIds.has(Number(p.id)) && !p.is_listed);
-    if (!plates.length) return;
+    if (!plates.length || button?.disabled) return;
     const total = plates.reduce((sum, p) => sum + Number(p.quick_sell_price || 0), 0);
     if (!confirm(`Продать ${plates.length} номеров за ${formatRubles(total)}? Номера будут удалены из коллекции.`)) return;
+
+    if (button) button.disabled = true;
     let sold = 0;
     const failed = [];
-    for (const plate of plates) {
+
+    // Отправляем продажи одновременно, а не ждём ответа по каждому номеру
+    // последовательно. Успешно проданные карточки убираются сразу по ответу API.
+    await Promise.all(plates.map(async plate => {
         try {
             await api(`/api/plates/${plate.id}/quick-sell`, { method: "POST" });
             collectionCache = collectionCache.filter(p => Number(p.id) !== Number(plate.id));
             selectedCollectionIds.delete(Number(plate.id));
             sold++;
+            renderCollection();
         } catch (error) {
             failed.push(`${plate.number}: ${error.message}`);
         }
-    }
+    }));
+
     // После успешной массовой продажи выходим из режима выбора,
     // чтобы кнопка снова показывала «ВЫБРАТЬ», а не «ГОТОВО».
     if (sold > 0 && selectedCollectionIds.size === 0) {
@@ -1000,6 +1008,7 @@ $("collection-bulk-sell")?.addEventListener("click", async () => {
     }
     renderCollection();
     if (sold > 0) await refresh({ afterSpin: true });
+    if (button) button.disabled = false;
     if (failed.length) alert(`Продано: ${sold}. Не удалось продать: ${failed.join("; ")}`);
 });
 

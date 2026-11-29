@@ -146,14 +146,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --silent --show-error --fail \
-            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getChatMenuButton" \
-            > /tmp/verified-menu-button.json
-          python - <<'PY'
+          for attempt in $(seq 1 10); do
+            curl --silent --show-error --fail \
+              "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getChatMenuButton" \
+              > /tmp/verified-menu-button.json
+            if python - <<'PY'
           import json
           d=json.load(open("/tmp/verified-menu-button.json"))
-          button=d.get("result", {}).get("menu_button", {})
-          url=button.get("web_app", {}).get("url")
-          assert d.get("ok") is True and url == "https://number-rush-staging.babytaape.workers.dev", d
-          print("Verified: @Number_Rush_Bot menu button opens Cloudflare staging.")
+          button=d.get("result", {})
+          url=(button.get("web_app") or {}).get("url", "").rstrip("/")
+          expected="https://number-rush-staging.babytaape.workers.dev"
+          if d.get("ok") is True and url == expected:
+              print("Verified: @Number_Rush_Bot menu button opens Cloudflare staging.")
+              raise SystemExit(0)
+          raise SystemExit(1)
           PY
+            then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/verified-menu-button.json
+          echo "Telegram menu button did not switch to staging."
+          exit 1

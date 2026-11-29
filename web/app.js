@@ -58,6 +58,7 @@ let marketNextCursor = null;
 let marketHasMore = false;
 let marketLoadingMore = false;
 let collectionCache = [];
+let regionPickerOptions = [];
 let collectionSelectMode = false;
 const selectedCollectionIds = new Set();
 
@@ -1515,6 +1516,7 @@ $("achievement-list")?.addEventListener("click", event => {
 
 
 function renderShop(packages, regionOptions = [], pendingRegionCode = null, inventorySlots = 10) {
+    regionPickerOptions = Array.isArray(regionOptions) ? regionOptions : [];
     const rublesRoot = $("shop-packages");
     const platesRoot = $("shop-plate-packages");
     if (!rublesRoot || !platesRoot) return;
@@ -1581,7 +1583,7 @@ function renderShop(packages, regionOptions = [], pendingRegionCode = null, inve
     }).join("");
 }
 
-document.querySelector(".hero")?.addEventListener("input", event => {
+document.addEventListener("input", event => {
     if (event.target.id !== "shop-region-search") return;
     const search = event.target.value.trim().toLocaleLowerCase("ru");
     const select = $("shop-region-select");
@@ -1620,12 +1622,12 @@ $("shop")?.addEventListener("click", event => {
 });
 
 
-document.querySelector(".hero")?.addEventListener("click", event => {
+document.addEventListener("click", event => {
     const openButton = event.target.closest("[data-open-region-picker]");
     if (openButton) {
         const regionRoot = $("shop-region-choice");
         if (!regionRoot || regionRoot.querySelector(".region-picker-overlay")) return;
-        const options = (regionOptions || []).map(item =>
+        const options = (regionPickerOptions || []).map(item =>
             `<option value="${escapeHtml(item.code)}" ${String(item.code) === String(pendingRegionCode || "") ? "selected" : ""}>${escapeHtml(item.code)} · ${escapeHtml(item.name)}</option>`
         ).join("");
         regionRoot.insertAdjacentHTML("beforeend", `

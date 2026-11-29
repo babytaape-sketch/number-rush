@@ -46,10 +46,14 @@ async def current_user(request):
     username = tg_user.get("username") or tg_user.get("first_name") or "Player"
     now = int(time.time())
     database = db(request)
-    await database.prepare("""INSERT OR IGNORE INTO users
-        (user_id, username, coins, spins, created_at) VALUES (?, ?, 1000, 0, ?)""").bind(uid, username, now).run()
-    await database.prepare("UPDATE users SET username=?, photo_url=COALESCE(?, photo_url) WHERE user_id=?").bind(username, tg_user.get("photo_url"), uid).run()
     row = await database.prepare("SELECT * FROM users WHERE user_id=?").bind(uid).first()
+    if not row:
+        await database.prepare("""INSERT OR IGNORE INTO users
+            (user_id, username, coins, spins, created_at) VALUES (?, ?, 1000, 0, ?)""").bind(uid, username, now).run()
+        row = await database.prepare("SELECT * FROM users WHERE user_id=?").bind(uid).first()
+    elif row.get("username") != username or (tg_user.get("photo_url") and row.get("photo_url") != tg_user.get("photo_url")):
+        await database.prepare("UPDATE users SET username=?, photo_url=COALESCE(?, photo_url) WHERE user_id=?").bind(username, tg_user.get("photo_url"), uid).run()
+        row = await database.prepare("SELECT * FROM users WHERE user_id=?").bind(uid).first()
     if not row:
         raise HTTPException(500, "Не удалось загрузить профиль")
     return row

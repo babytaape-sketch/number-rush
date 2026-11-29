@@ -363,7 +363,25 @@ async def settle_due_auctions(request: Request, now: int | None = None):
 async def market(request: Request):
     user = await current_user(request)
     await settle_due_auctions(request)
-    rows = await db(request).prepare("""SELECT l.*, p.number, p.rarity
+    # Fetch listing data and auction aggregates in one indexed query. The previous
+    # implementation issued up to three additional D1 requests per auction.
+    rows = await db(request).prepare("""SELECT l.*, p.number, p.rarity,
+        (SELECT json_group_array(json_object(
+            'id', b.id, 'listing_id', b.listing_id, 'bidder_id', b.bidder_id,
+            'max_bid', b.max_bid, 'created_at', b.created_at,
+            'is_active', b.is_active, 'auto_bid', b.auto_bid, 'reserved', b.reserved
+        )) FROM (
+            SELECT * FROM auction_bids
+            WHERE listing_id=l.id AND is_active=1
+            ORDER BY max_bid DESC, created_at ASC, id ASC
+        ) b) AS active_bids_json,
+        (SELECT json_group_array(json_object(
+            'amount', h.amount, 'is_auto', h.is_auto, 'created_at', h.created_at
+        )) FROM (
+            SELECT amount, is_auto, created_at FROM auction_bid_history
+            WHERE listing_id=l.id ORDER BY id DESC LIMIT 5
+        ) h) AS bid_history_json,
+        (SELECT COUNT(*) FROM auction_bid_history h WHERE h.listing_id=l.id) AS bid_count
         FROM listings l JOIN plates p ON p.id=l.plate_id
         ORDER BY l.id DESC""").all()
     result = []
@@ -376,15 +394,12 @@ async def market(request: Request):
         item["tags"] = market_plate_tags(item["number"])
         item["analysis"] = analyze_standard_plate(item["number"], item["rarity"])
         is_auction = item["listing_type"] == "auction"
-        bids = await db(request).prepare("""SELECT * FROM auction_bids
-            WHERE listing_id=? AND is_active=1 ORDER BY max_bid DESC,created_at ASC,id ASC""").bind(item["id"]).all() if is_auction else None
-        active = [dict(b) for b in bids.results] if bids else []
+        active = json.loads(item.pop("active_bids_json") or "[]") if is_auction else []
+        history = json.loads(item.pop("bid_history_json") or "[]") if is_auction else []
+        item["bid_count"] = int(item["bid_count"] or 0) if is_auction else 0
         current_price, leader = auction_current_price(int(item["price"]), active) if is_auction else (int(item["price"]), None)
-        history = await db(request).prepare("""SELECT amount,is_auto,created_at FROM auction_bid_history
-            WHERE listing_id=? ORDER BY id DESC LIMIT 5""").bind(item["id"]).all() if is_auction else None
         my_bid = next((b for b in active if b["bidder_id"] == user["user_id"]), None)
-        item["bid_count"] = int((await db(request).prepare("SELECT COUNT(*) AS n FROM auction_bid_history WHERE listing_id=?").bind(item["id"]).first())["n"]) if is_auction else 0
-        item["bid_history"] = [{"amount": int(b["amount"]), "is_auto": bool(b["is_auto"]), "created_at": int(b["created_at"])} for b in history.results] if history else []
+        item["bid_history"] = [{"amount": int(b["amount"]), "is_auto": bool(b["is_auto"]), "created_at": int(b["created_at"])} for b in history]
         item["current_price"] = current_price
         item["price"] = current_price
         item["starting_price"] = int(item.get("auction_start_price") or item["price"]) if is_auction else int(item["price"])

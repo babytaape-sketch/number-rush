@@ -1343,9 +1343,11 @@ async def get_daily_tasks(request: Request):
     user = await current_user(request)
     database = db(request)
     today = daily_task_date()
-    for task in DAILY_TASKS:
-        await database.prepare("""INSERT OR IGNORE INTO daily_task_progress
-            (user_id, task_date, task_key, progress, claimed) VALUES (?, ?, ?, 0, 0)""").bind(user["user_id"], today, task["key"]).run()
+    await database.batch([
+        database.prepare("""INSERT OR IGNORE INTO daily_task_progress
+            (user_id, task_date, task_key, progress, claimed) VALUES (?, ?, ?, 0, 0)""").bind(user["user_id"], today, task["key"])
+        for task in DAILY_TASKS
+    ])
     rows = await database.prepare("""SELECT task_key, progress, claimed FROM daily_task_progress
         WHERE user_id=? AND task_date=?""").bind(user["user_id"], today).all()
     progress = {r["task_key"]: r for r in rows.results}
@@ -1361,11 +1363,15 @@ async def claim_daily_task(task_key: str, request: Request):
         raise HTTPException(404, "Задание не найдено")
     today = daily_task_date()
     database = db(request)
-    result = await database.prepare("""UPDATE daily_task_progress SET claimed=1
-        WHERE user_id=? AND task_date=? AND task_key=? AND progress>=? AND claimed=0""").bind(user["user_id"], today, task_key, task["target"]).run()
-    if not (getattr(result, "meta", None) and result.meta.changes == 1):
+    results = await database.batch([
+        database.prepare("""UPDATE daily_task_progress SET claimed=1
+            WHERE user_id=? AND task_date=? AND task_key=? AND progress>=? AND claimed=0""").bind(
+                user["user_id"], today, task_key, task["target"]),
+        database.prepare("""UPDATE users SET coins=coins+?, xp=COALESCE(xp,0)+10
+            WHERE user_id=? AND changes()=1""").bind(task["reward"], user["user_id"])
+    ])
+    if int((results[0].meta or {}).get("changes", 0)) != 1:
         raise HTTPException(400, "Сначала выполни задание или награда уже получена")
-    await database.prepare("UPDATE users SET coins=coins+?, xp=COALESCE(xp,0)+10 WHERE user_id=?").bind(task["reward"], user["user_id"]).run()
     return {"ok": True, "reward": task["reward"]}
 
 
@@ -1403,11 +1409,15 @@ async def get_achievements(request: Request):
     values = {"coins": int(stats.get("coins") or 0), "total_spins": int(stats.get("total_spins") or 0),
               "rare_plates": int(stats.get("rare_plates") or 0), "sales": int(sales["n"])}
     now = int(time.time())
-    for achievement in ACHIEVEMENTS:
-        if values[achievement["stat"]] >= achievement["target"]:
-            await database.prepare("""INSERT OR IGNORE INTO user_achievements
-                (user_id,achievement_key,unlocked_at,claimed) VALUES (?,?,?,0)""").bind(
-                    uid, achievement["key"], now).run()
+    unlocks = [
+        database.prepare("""INSERT OR IGNORE INTO user_achievements
+            (user_id,achievement_key,unlocked_at,claimed) VALUES (?,?,?,0)""").bind(
+                uid, achievement["key"], now)
+        for achievement in ACHIEVEMENTS
+        if values[achievement["stat"]] >= achievement["target"]
+    ]
+    if unlocks:
+        await database.batch(unlocks)
     rows = await database.prepare("""SELECT achievement_key,unlocked_at,claimed
         FROM user_achievements WHERE user_id=?""").bind(uid).all()
     saved = {r["achievement_key"]: dict(r) for r in rows.results}

@@ -127,8 +127,24 @@ async def health(request: Request):
         rows = await db(request).prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all()
         result["database"] = "connected"
         result["tables"] = [row["name"] for row in rows.results]
-        required = {"users", "plates", "listings", "market_transactions"}
-        result["ready"] = required.issubset(set(result["tables"]))
+        required = {
+            "users", "plates", "listings", "market_transactions",
+            "auction_bids", "auction_bid_history", "star_payments",
+            "daily_task_progress", "market_notifications",
+            "app_migrations", "user_achievements",
+        }
+        tables = set(result["tables"])
+        missing = sorted(required - tables)
+        notification_columns = []
+        if "market_notifications" in tables:
+            columns = await db(request).prepare(
+                "PRAGMA table_info(market_notifications)"
+            ).all()
+            notification_columns = [row["name"] for row in columns.results]
+        if "claimed_at" not in notification_columns:
+            missing.append("market_notifications.claimed_at")
+        result["missing_schema"] = missing
+        result["ready"] = not missing
         result["migration_required"] = not result["ready"]
     except Exception as exc:
         result["error"] = str(exc)[:240]

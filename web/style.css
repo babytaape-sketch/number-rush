@@ -4427,3 +4427,13 @@ header { margin-bottom: 8px; }
     transition: background .18s ease, border-color .18s ease, transform .18s ease;
 }
 .hero-region-choice .hero-region-open:active { transform: scale(.985); }
+
+
+/* In-app region selection result, matching the game modal */
+.region-picker-actions { grid-template-columns:1fr; }
+.region-result-overlay { z-index:10070; }
+.region-result-modal { text-align:center; }
+.region-result-mark { display:flex; align-items:center; justify-content:center; width:48px; height:48px; margin:0 auto 12px; border:1px solid rgba(75,211,145,.55); border-radius:50%; background:rgba(48,180,118,.13); color:#65e2a2; font-size:28px; font-weight:900; }
+.region-result-message { margin:0 0 18px; color:#dce6ee; font-size:14px; line-height:1.55; }
+.region-result-message b { color:#f4ce82; }
+.region-result-ok { width:100%; min-height:44px; border-radius:11px; font-weight:900; }

@@ -994,7 +994,39 @@ function openCollectionPlateDetails(plateId) {
     overlay.querySelector(".plate-details-close")?.focus();
 }
 
-$("collection-select-toggle")?.addEventListener("click", () => {
+function confirmCollectionSelectionMode() {
+    return new Promise(resolve => {
+        const overlay = document.createElement("div");
+        overlay.className = "plate-details-overlay quick-sell-confirm-overlay";
+        const finish = result => {
+            overlay.remove();
+            document.removeEventListener("keydown", onEscape);
+            resolve(result);
+        };
+        const onEscape = event => { if (event.key === "Escape") finish(false); };
+        overlay.innerHTML = `
+            <section class="plate-details-modal quick-sell-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="collection-select-title">
+                <button type="button" class="plate-details-close" data-cancel aria-label="Закрыть">×</button>
+                <div class="quick-sell-confirm-icon">☑️</div>
+                <h3 id="collection-select-title">ВЫБОР НОМЕРОВ</h3>
+                <p class="quick-sell-confirm-text">Отметь номера в коллекции, которые хочешь продать. Затем проверь количество и общую сумму перед подтверждением.</p>
+                <div class="quick-sell-confirm-actions">
+                    <button type="button" class="quick-sell-confirm-cancel" data-cancel>ОТМЕНА</button>
+                    <button type="button" class="quick-sell-confirm-submit" data-confirm>ВЫБРАТЬ</button>
+                </div>
+            </section>`;
+        overlay.addEventListener("click", event => {
+            if (event.target === overlay || event.target.closest("[data-cancel]")) finish(false);
+            if (event.target.closest("[data-confirm]")) finish(true);
+        });
+        document.addEventListener("keydown", onEscape);
+        document.body.appendChild(overlay);
+        overlay.querySelector("[data-confirm]")?.focus();
+    });
+}
+
+$("collection-select-toggle")?.addEventListener("click", async () => {
+    if (!collectionSelectMode && !(await confirmCollectionSelectionMode())) return;
     collectionSelectMode = !collectionSelectMode;
     if (!collectionSelectMode) selectedCollectionIds.clear();
     const button = $("collection-select-toggle");
@@ -1006,12 +1038,51 @@ $("collection-select-toggle")?.addEventListener("click", () => {
     renderCollection();
 });
 
+function confirmBulkQuickSell(plates, total) {
+    return new Promise(resolve => {
+        const overlay = document.createElement("div");
+        overlay.className = "plate-details-overlay quick-sell-confirm-overlay";
+        const finish = result => {
+            overlay.remove();
+            document.removeEventListener("keydown", onEscape);
+            resolve(result);
+        };
+        const onEscape = event => { if (event.key === "Escape") finish(false); };
+        const preview = plates.slice(0, 4).map(plate =>
+            `<div class="quick-sell-bulk-plate">${createMiniPlate(plate.number, plate.rarity)}</div>`
+        ).join("");
+        const extra = plates.length > 4 ? `<p class="quick-sell-confirm-text">И ещё ${plates.length - 4} ном.</p>` : "";
+        overlay.innerHTML = `
+            <section class="plate-details-modal quick-sell-confirm-modal quick-sell-bulk-modal" role="dialog" aria-modal="true" aria-labelledby="quick-sell-bulk-title">
+                <button type="button" class="plate-details-close" data-cancel aria-label="Закрыть">×</button>
+                <div class="quick-sell-confirm-icon">💰</div>
+                <h3 id="quick-sell-bulk-title">ПРОДАТЬ ВЫБРАННЫЕ?</h3>
+                <p class="quick-sell-confirm-text">Выбрано номеров: <strong>${plates.length}</strong></p>
+                <div class="quick-sell-bulk-preview">${preview}</div>
+                ${extra}
+                <p class="quick-sell-confirm-text">На баланс поступит:</p>
+                <div class="quick-sell-confirm-price">${formatRubles(total)}</div>
+                <div class="quick-sell-confirm-actions">
+                    <button type="button" class="quick-sell-confirm-cancel" data-cancel>ОТМЕНА</button>
+                    <button type="button" class="quick-sell-confirm-submit" data-confirm>ПРОДАТЬ</button>
+                </div>
+            </section>`;
+        overlay.addEventListener("click", event => {
+            if (event.target === overlay || event.target.closest("[data-cancel]")) finish(false);
+            if (event.target.closest("[data-confirm]")) finish(true);
+        });
+        document.addEventListener("keydown", onEscape);
+        document.body.appendChild(overlay);
+        overlay.querySelector("[data-confirm]")?.focus();
+    });
+}
+
 $("collection-bulk-sell")?.addEventListener("click", async () => {
     const button = $("collection-bulk-sell");
     const plates = collectionCache.filter(p => selectedCollectionIds.has(Number(p.id)) && !p.is_listed);
     if (!plates.length || button?.disabled) return;
     const total = plates.reduce((sum, p) => sum + Number(p.quick_sell_price || 0), 0);
-    if (!confirm(`Продать ${plates.length} номеров за ${formatRubles(total)}? Номера будут удалены из коллекции.`)) return;
+    if (!(await confirmBulkQuickSell(plates, total))) return;
 
     if (button) button.disabled = true;
     let sold = 0;

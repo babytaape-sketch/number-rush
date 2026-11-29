@@ -1100,40 +1100,101 @@ def random_rare_letters():
             return letters
 
 
-def classify_plate(letters, digits, region_code):
-    special = is_special_series(letters, region_code)
+def region_digit_match_kind(digits, region_code):
+    """Match the 3-digit body against this region's own 2/3-digit code family."""
+    region_code = str(region_code or "").strip()
+    if not re.fullmatch(r"\\d{2,3}", region_code) or not re.fullmatch(r"\\d{3}", str(digits)):
+        return None
 
+    region_name = next(
+        (name for name, codes in REGIONS.items() if region_code in codes),
+        None
+    )
+    if not region_name:
+        return None
+
+    own_codes = REGIONS.get(region_name, [region_code])
+    normalized_codes = {str(code).zfill(3) for code in own_codes}
+    if str(digits) not in normalized_codes:
+        return None
+
+    return "exact" if str(digits) == region_code.zfill(3) else "same_region_family"
+
+
+def _rarity_rank(rarity):
+    return RARITY_ORDER.index(rarity)
+
+
+def _rarity_from_rank(rank):
+    return RARITY_ORDER[min(max(rank, 0), len(RARITY_ORDER) - 1)]
+
+
+def classify_plate(letters, digits, region_code):
+    """Classify independent digit, letter and region features without double counting."""
+    letters = str(letters or "").upper()
+    digits = str(digits or "")
+    region_code = str(region_code or "").strip()
+
+    if not re.fullmatch(r"[АВЕКМНОРСТУХ]{3}", letters) or not re.fullmatch(r"\\d{3}", digits):
+        return "Common"
+
+    special = is_special_series(letters, region_code)
+    triple_digits = len(set(digits)) == 1
+    triple_letters = len(set(letters)) == 1
+    mirror_digits = digits[0] == digits[2]
+    mirror_letters = letters[0] == letters[2]
+    adjacent_digit_pair = digits[0] == digits[1] or digits[1] == digits[2]
+    adjacent_letter_pair = letters[0] == letters[1] or letters[1] == letters[2]
+
+    # Confirmed special series in its assigned region plus a strong digit pattern.
     if special and digits in SPECIAL_DIGITS:
         return "Legendary"
 
-    if digits == "000":
-        return "Common"
+    # A triple in either symbol group is independently Epic.
+    if triple_digits or triple_letters or digits in SPECIAL_DIGITS:
+        base = "Epic"
+    elif digits == "001":
+        # Strong market-recognized first-number pattern.
+        base = "Rare"
+    elif digits in LADDER_DIGITS:
+        base = "Rare" if has_rare_letter_feature(letters) or mirror_letters else "Uncommon"
+    elif mirror_digits or mirror_letters:
+        base = "Rare"
+    elif adjacent_digit_pair or adjacent_letter_pair:
+        base = "Uncommon"
+    else:
+        base = "Common"
 
-    # 001 is a recognizable but less powerful pattern: Rare, not Epic.
-    if digits == "001":
-        return "Rare"
+    # Region matching is an additional, independent signal. Exact body/code match
+    # or another code assigned to the same region raises at most one tier.
+    # It never turns an already-Epic pattern into Legendary by itself.
+    if region_digit_match_kind(digits, region_code) and _rarity_rank(base) < _rarity_rank("Epic"):
+        base = _rarity_from_rank(_rarity_rank(base) + 1)
 
-    if (
-        digits in SPECIAL_DIGITS
-        or len(set(digits)) == 1
-    ):
-        return "Epic"
+    return base
 
-    if digits in LADDER_DIGITS:
-        return "Rare" if has_rare_letter_feature(letters) else "Uncommon"
 
-    if digits[0] == digits[2]:
-        return "Rare"
-
-    if (
-        digits[0] == digits[1]
-        or digits[1] == digits[2]
-        or letters[0] == letters[1]
-        or letters[1] == letters[2]
-    ):
-        return "Uncommon"
-
-    return "Common"
+# Recalculate every stored plate under the unified digit/letter/region classifier.
+with db() as con:
+    migration_id = "unified_letter_and_region_rarity_2026_11"
+    if not con.execute("SELECT 1 FROM app_migrations WHERE migration_id=?", (migration_id,)).fetchone():
+        rows = con.execute("SELECT id, number FROM plates").fetchall()
+        for row in rows:
+            parts = str(row["number"] or "").strip().split()
+            if len(parts) != 2 or len(parts[0]) != 6:
+                continue
+            body, region_code = parts
+            letters, digits = body[0] + body[4:6], body[1:4]
+            new_rarity = classify_plate(letters, digits, region_code)
+            con.execute("UPDATE plates SET rarity=? WHERE id=?", (new_rarity, row["id"]))
+        con.execute(
+            """UPDATE users SET rare_plates=(
+                SELECT COUNT(*) FROM plates
+                WHERE plates.owner_id=users.user_id
+                AND plates.rarity IN ('Rare','Epic','Legendary')
+            )"""
+        )
+        con.execute("INSERT INTO app_migrations (migration_id, applied_at) VALUES (?, ?)", (migration_id, int(time.time())))
 
 
 # OVE 77 is not a special Legendary series; recalculate existing plates.
@@ -1304,6 +1365,12 @@ def get_plate_tags(letters, digits, region_code=None):
         elif len(region_code) == 2 and digits == region_code.zfill(3):
             tags.append("Цифры совпадают с кодом региона с ведущим нулём")
 
+    match_kind = region_digit_match_kind(digits, region_code)
+    if match_kind == "exact":
+        tags.append("Цифры совпадают с кодом региона")
+    elif match_kind == "same_region_family":
+        tags.append("Цифры совпадают с другим кодом этого же региона")
+
     # Retain established game-specific series labels, without generic duplicate pair labels.
     if region_code and is_special_series(letters, region_code):
         tags.append("Специальная серия")
@@ -1399,6 +1466,9 @@ def calculate_plate_value(number, rarity):
         value *= 1.6
     elif letters[0] == letters[1] or letters[1] == letters[2]:
         value *= 1.2
+
+    if region_digit_match_kind(digits, region):
+        value *= 1.15
 
     region_name = next((name for name, codes in REGIONS.items() if region in codes), "")
     region_weight = REGION_WEIGHTS.get(region_name, 1)
@@ -1500,7 +1570,14 @@ def generate_plate_details(forced_rarity=None, forced_region_code=None):
             weights=[1.5 if len(set(value)) == 1 else 1 for value in epic_patterns],
             k=1
         )[0]
-        letters = random_pretty_letters()
+        if random.random() < 0.25:
+            triple_letter_options = [
+                series for series in GOLD_SERIES
+                if not is_special_series(series, region_code)
+            ]
+            letters = random.choice(triple_letter_options) if triple_letter_options else random_pretty_letters()
+        else:
+            letters = random_pretty_letters()
 
     elif rarity == "Legendary":
         # Легендарный номер всегда использует подтверждённую серию и допустимую особую комбинацию.

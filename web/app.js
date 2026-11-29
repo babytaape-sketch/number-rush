@@ -54,6 +54,9 @@ const initData = tg?.initData || "";
 const headers = { "Content-Type": "application/json" };
 
 let marketCache = [];
+let marketNextCursor = null;
+let marketHasMore = false;
+let marketLoadingMore = false;
 let collectionCache = [];
 let collectionSelectMode = false;
 const selectedCollectionIds = new Set();
@@ -615,7 +618,13 @@ function renderMarket() {
     }
 
     const count = $("market-count");
-    if (count) count.textContent = rows.length + " предложений";
+    if (count) count.textContent = "Показано " + rows.length + (marketHasMore ? "+" : "") + " предложений";
+    const loadMore = $("market-load-more");
+    if (loadMore) {
+        loadMore.hidden = !marketHasMore;
+        loadMore.disabled = marketLoadingMore;
+        loadMore.textContent = marketLoadingMore ? "ЗАГРУЗКА..." : "ПОКАЗАТЬ ЕЩЁ";
+    }
 
     root.innerHTML = rows.length
         ? rows.map(p => {
@@ -651,6 +660,25 @@ function renderMarket() {
         }).join("")
         : '<div class="empty">Ничего не найдено. Измени фильтры или поисковый запрос.</div>';
 }
+
+async function loadMoreMarket() {
+    if (marketLoadingMore || !marketHasMore || !marketNextCursor) return;
+    marketLoadingMore = true;
+    renderMarket();
+    try {
+        const page = await api(`/api/market?limit=30&before_id=${encodeURIComponent(marketNextCursor)}`);
+        marketCache = marketCache.concat(page.items || []);
+        marketNextCursor = page.next_cursor || null;
+        marketHasMore = Boolean(page.has_more);
+    } catch (error) {
+        alert(error.message || "Не удалось загрузить объявления.");
+    } finally {
+        marketLoadingMore = false;
+        renderMarket();
+    }
+}
+
+$("market-load-more")?.addEventListener("click", loadMoreMarket);
 
 $("market-items")?.addEventListener("click", event => {
     const button = event.target.closest("[data-market-details]");
@@ -1742,7 +1770,7 @@ async function refresh({ afterSpin = false } = {}) {
     // После спина обновляем только данные, которые реально изменились.
     // При полной загрузке все независимые запросы выполняются одновременно.
     const optionalRequests = afterSpin ? [] : [
-        api("/api/market"),
+        api("/api/market?limit=30"),
         api("/api/leaderboard"),
         api("/api/daily-streak"),
         api("/api/shop"),
@@ -1766,7 +1794,9 @@ async function refresh({ afterSpin = false } = {}) {
     renderAchievements(achievements);
 
     if (!afterSpin) {
-        marketCache = latestMarket;
+        marketCache = latestMarket.items || [];
+        marketNextCursor = latestMarket.next_cursor || null;
+        marketHasMore = Boolean(latestMarket.has_more);
         renderMarket();
         renderLeaderboard(leaderboard);
         renderDailyStreak(dailyStreak);

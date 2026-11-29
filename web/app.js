@@ -1555,7 +1555,7 @@ function renderShop(packages, regionOptions = [], pendingRegionCode = null, inve
     if (regionRoot) {
         regionRoot.innerHTML = `
             <button type="button" class="shop-buy-button hero-region-open" data-open-region-picker>
-                ${pendingRegionCode ? `РЕГИОН ${escapeHtml(pendingRegionCode)}` : "ВЫБРАТЬ РЕГИОН"}
+                ВЫБРАТЬ РЕГИОН
             </button>`;
     }
 

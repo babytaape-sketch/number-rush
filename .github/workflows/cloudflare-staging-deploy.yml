@@ -95,10 +95,17 @@ jobs:
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
     steps:
-      - name: Validate bot token secret
+      - name: Validate and normalize bot token secret
+        shell: bash
         run: |
           set -euo pipefail
-          test -n "$TELEGRAM_BOT_TOKEN" || { echo "Missing TELEGRAM_BOT_TOKEN secret"; exit 1; }
+          token="$(python -c 'import os; print(os.environ["TELEGRAM_BOT_TOKEN"].strip())')"
+          python - "$token" <<'PY'
+          import re, sys
+          assert re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", sys.argv[1]), "Telegram token secret has an unexpected format"
+          PY
+          printf 'TELEGRAM_BOT_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
+          unset token
       - name: Save current menu button configuration
         shell: bash
         run: |

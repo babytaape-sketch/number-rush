@@ -4,6 +4,7 @@ name: Cut over Number Rush Telegram bot to Cloudflare production
 # The current production deployment has passed this precondition.
 # This switches Telegram updates and the global Mini App menu button to Cloudflare.
 # Production Worker secrets refreshed and smoke tests passed before this cutover.
+# Retry after repository secret correction.
 on:
   push:
     branches: [cloudflare-integration]

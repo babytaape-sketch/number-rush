@@ -85,16 +85,16 @@ def main() -> None:
         import_file.write_text(safe_sql, encoding="utf-8")
         run(["wrangler", "d1", "execute", args.database, "--remote", "--yes", f"--file={import_file}"])
 
-    count_query = " UNION ALL ".join(
-        f"SELECT '{table}' AS table_name, COUNT(*) AS row_count FROM \"{table}\""
-        for table in TABLES
-    )
-    raw = run([
-        "wrangler", "d1", "execute", args.database,
-        "--remote", "--json", f"--command={count_query}",
-    ])
-    rows = json_rows(raw)
-    actual = {str(row["table_name"]): int(row["row_count"]) for row in rows}
+    actual = {}
+    for table in TABLES:
+        raw = run([
+            "wrangler", "d1", "execute", args.database,
+            "--remote", "--json", f'--command=SELECT COUNT(*) AS row_count FROM "{table}"',
+        ])
+        rows = json_rows(raw)
+        if len(rows) != 1 or "row_count" not in rows[0]:
+            raise ValueError(f"Unexpected count response for {table}: {rows!r}")
+        actual[table] = int(rows[0]["row_count"])
     if set(actual) != set(TABLES):
         raise ValueError(f"Restored database table set mismatch: {sorted(actual)}")
     mismatches = {

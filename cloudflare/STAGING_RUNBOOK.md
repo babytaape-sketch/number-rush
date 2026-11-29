@@ -34,7 +34,10 @@ secrets under Settings → Secrets and variables → Actions:
 - `CLOUDFLARE_API_TOKEN` — token with permission to edit Workers Scripts and D1.
 - `CLOUDFLARE_ACCOUNT_ID` — Cloudflare account ID for the staging project.
 
-Then open Actions → Deploy Number Rush staging → Run workflow. This workflow
+After adding these secrets, request a staging deployment. The deploy workflow runs
+only for an explicit `[deploy-staging]` commit on `cloudflare-integration`
+(or via workflow_dispatch when available). This prevents ordinary code pushes
+from automatically deploying. The workflow
 applies migrations only to the D1 database configured in wrangler.jsonc and
 deploys only the Worker named `number-rush-staging`. It does not configure a
 Telegram bot token or change the production bot webhook.

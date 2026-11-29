@@ -25,11 +25,12 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$TELEGRAM_BOT_TOKEN" || { echo "Missing TELEGRAM_BOT_TOKEN"; exit 1; }
+          curl --silent --show-error --fail \
+            "https://number-rush-production.babytaape.workers.dev/health" \
+            -o /tmp/number-rush-production-health.json
           python - <<'PY'
-          import json, urllib.request
-          url = "https://number-rush-production.babytaape.workers.dev/health"
-          with urllib.request.urlopen(url, timeout=20) as response:
-              health = json.load(response)
+          import json
+          health = json.load(open("/tmp/number-rush-production-health.json"))
           assert health.get("ready") is True, health
           assert health.get("production") is True, health
           assert health.get("database") == "connected", health

@@ -135,7 +135,7 @@ async def health(request: Request):
             "users", "plates", "listings", "market_transactions",
             "auction_bids", "auction_bid_history", "star_payments",
             "daily_task_progress", "market_notifications",
-            "app_migrations", "user_achievements",
+            "app_migrations", "user_achievements", "auction_settlements",
         }
         tables = set(result["tables"])
         missing = sorted(required - tables)
@@ -285,26 +285,32 @@ async def settle_due_auctions(request: Request, now: int | None = None):
             continue
         seller_payout = int(final_price * 0.95)
         task_date = daily_task_date(now)
-        signature = (int(listing["plate_id"]), str(winner["bidder_id"]), str(listing["seller_id"]), now)
+        # Each invocation gets a distinct token. The durable per-listing marker
+        # prevents a second scheduled invocation (which may have fetched the same
+        # due auction before the first batch committed) from replaying payouts.
+        settlement_token = hashlib.sha256(
+            f"{listing['id']}:{now}:{time.time_ns()}:{id(request)}".encode()
+        ).hexdigest()
         statements = [
             # Transfer ownership first, but only while this exact due auction and
-            # the seller's ownership are both still present. Every later write is
-            # chained to this successful compare-and-set.
+            # the seller's ownership are both still present.
             database.prepare("""UPDATE plates SET owner_id=? WHERE id=? AND owner_id=?
                 AND EXISTS(SELECT 1 FROM listings WHERE id=? AND listing_type='auction'
                     AND auction_started_at IS NOT NULL AND auction_ends_at<=?)""").bind(
                         winner["bidder_id"], listing["plate_id"], listing["seller_id"], listing["id"], now),
             database.prepare("""INSERT INTO market_transactions(plate_id,buyer_id,seller_id,price,created_at)
-                SELECT ?,?,?,?,? WHERE changes()=1""").bind(*signature[:3], final_price, now),
-            database.prepare("DELETE FROM listings WHERE id=? AND changes()=1").bind(listing["id"]),
+                SELECT ?,?,?,?,? WHERE changes()=1""").bind(
+                    listing["plate_id"], winner["bidder_id"], listing["seller_id"], final_price, now),
+            database.prepare("""INSERT INTO auction_settlements(listing_id,settlement_token,settled_at)
+                SELECT ?,?,? WHERE changes()=1
+                ON CONFLICT(listing_id) DO NOTHING""").bind(
+                    listing["id"], settlement_token, now),
         ]
-        # Every payout is chained to the successful listing deletion. A concurrent
-        # scheduled invocation therefore sees changes()=0 and cannot pay twice.
-        # Use the committed market transaction as the durable settlement marker.
-        # Side effects are independent: a missing user row must not block later refunds.
-        marker = """EXISTS(SELECT 1 FROM market_transactions
-            WHERE plate_id=? AND buyer_id=? AND seller_id=? AND price=? AND created_at=?)"""
-        marker_args = (listing["plate_id"], winner["bidder_id"], listing["seller_id"], final_price, now)
+        # Only the invocation that inserted this listing's unique settlement marker
+        # may perform financial and notification side effects.
+        marker = """EXISTS(SELECT 1 FROM auction_settlements
+            WHERE listing_id=? AND settlement_token=?)"""
+        marker_args = (listing["id"], settlement_token)
         for bid in bids:
             refund = int(bid["max_bid"]) if int(bid.get("reserved") or 0) else 0
             if str(bid["bidder_id"]) == str(winner["bidder_id"]) and refund:
@@ -328,7 +334,10 @@ async def settle_due_auctions(request: Request, now: int | None = None):
             database.prepare(f"""INSERT INTO daily_task_progress(user_id,task_date,task_key,progress,claimed)
                 SELECT ?,?,'sell_1',1,0 WHERE {marker}
                 ON CONFLICT(user_id,task_date,task_key) DO UPDATE SET progress=MIN(1,progress+1)
-                WHERE claimed=0""").bind(listing["seller_id"], task_date, *marker_args)
+                WHERE claimed=0""").bind(listing["seller_id"], task_date, *marker_args),
+            database.prepare("""DELETE FROM listings WHERE id=? AND EXISTS(
+                SELECT 1 FROM auction_settlements WHERE listing_id=? AND settlement_token=?)""").bind(
+                    listing["id"], listing["id"], settlement_token),
         ])
         await database.batch(statements)
 

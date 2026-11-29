@@ -1557,9 +1557,11 @@ function renderShop(packages, regionOptions = [], pendingRegionCode = null, inve
 
     const regionRoot = $("shop-region-choice");
     if (regionRoot) {
+        const activeRegion = regionPickerOptions.find(item => String(item.code) === String(regionPickerPendingCode));
+        const regionLabel = activeRegion ? `РЕГИОН ${activeRegion.code} · ${activeRegion.name}` : "ВЫБРАТЬ РЕГИОН · 10 000₽";
         regionRoot.innerHTML = `
             <button type="button" class="shop-buy-button hero-region-open" data-open-region-picker>
-                ВЫБРАТЬ РЕГИОН · 10 000₽
+                ${escapeHtml(regionLabel)}
             </button>`;
     }
 
@@ -1589,15 +1591,19 @@ document.addEventListener("input", event => {
     if (event.target.id !== "shop-region-search") return;
     const search = event.target.value.trim().toLocaleLowerCase("ru");
     const select = $("shop-region-select");
-    const options = Array.from(select?.options || []);
-    let visibleCount = 0;
-    for (const option of options) {
-        const matches = !search || option.textContent.toLocaleLowerCase("ru").includes(search) || option.value.toLocaleLowerCase("ru").includes(search);
-        option.hidden = !matches;
-        if (matches) visibleCount++;
-    }
+    if (!select) return;
+    const currentValue = select.value || regionPickerPendingCode || "";
+    const filtered = regionPickerOptions.filter(item => {
+        const label = `${item.code} ${item.name}`.toLocaleLowerCase("ru");
+        return !search || label.includes(search);
+    });
+    select.innerHTML = filtered.map(item =>
+        `<option value="${escapeHtml(item.code)}">${escapeHtml(item.code)} · ${escapeHtml(item.name)}</option>`
+    ).join("");
+    if (filtered.some(item => String(item.code) === String(currentValue))) select.value = String(currentValue);
+    else if (filtered.length) select.selectedIndex = 0;
     const empty = $("shop-region-no-results");
-    if (empty) empty.hidden = visibleCount > 0;
+    if (empty) empty.hidden = filtered.length > 0;
 });
 
 $("shop")?.addEventListener("click", event => {
@@ -1627,6 +1633,10 @@ $("shop")?.addEventListener("click", event => {
 document.addEventListener("click", event => {
     const openButton = event.target.closest("[data-open-region-picker]");
     if (openButton) {
+        if (regionPickerPendingCode) {
+            deactivateRegionChoice(openButton);
+            return;
+        }
         const regionRoot = $("shop-region-choice");
         if (!regionRoot || regionRoot.querySelector(".region-picker-overlay")) return;
         const options = (regionPickerOptions || []).map(item =>
@@ -1675,6 +1685,19 @@ async function purchaseInventorySlots(button) {
     }
 }
 
+async function deactivateRegionChoice(button) {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+        await api("/api/region-choice/clear", { method: "POST" });
+        await refresh();
+        alert("Закрепление региона отключено. Следующие номера снова будут с разными регионами.");
+    } catch (error) {
+        alert(error.message);
+        button.disabled = false;
+    }
+}
+
 async function purchaseRegionChoice(button) {
     const select = $("shop-region-select");
     const regionCode = select?.value;
@@ -1690,9 +1713,10 @@ async function purchaseRegionChoice(button) {
         currentCoins = Number(result.coins);
         const coinsElement = $("coins");
         if (coinsElement) coinsElement.textContent = formatRubles(currentCoins);
+        $("shop-region-choice")?.querySelector(".region-picker-overlay")?.remove();
         updateSpinAvailability();
         await refresh();
-        alert(`Регион ${result.region_code} выбран! Следующий номер будет с этим кодом.`);
+        alert(`Регион ${result.region_code} закреплён! Каждый следующий спин будет с этим регионом. Нажми кнопку региона ещё раз, чтобы отключить.`);
     } catch (error) {
         alert(error.message);
         button.disabled = false;

@@ -243,6 +243,9 @@ with db() as con:
     if "next_region_code" not in columns:
         con.execute("ALTER TABLE users ADD COLUMN next_region_code TEXT")
 
+    if "preferred_region_code" not in columns:
+        con.execute("ALTER TABLE users ADD COLUMN preferred_region_code TEXT")
+
     if "inventory_slots" not in columns:
         con.execute("ALTER TABLE users ADD COLUMN inventory_slots INTEGER NOT NULL DEFAULT 10")
 
@@ -376,17 +379,28 @@ def purchase_region_choice(payload: RegionChoicePurchase, authorization: str | N
     region_name = next((name for name, codes in REGION_CHOICE_REGIONS.items() if code in codes), "Регион")
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
-        row = con.execute("SELECT coins, next_region_code FROM users WHERE user_id=?", (user["user_id"],)).fetchone()
-        if row["next_region_code"]:
-            con.rollback()
-            raise HTTPException(400, "У тебя уже выбран регион для следующего номера. Сначала прокрути номер.")
+        row = con.execute("SELECT coins FROM users WHERE user_id=?", (user["user_id"],)).fetchone()
         if row["coins"] < REGION_CHOICE_PRICE:
             con.rollback()
             raise HTTPException(400, "Недостаточно рублей. Нужно 10 000₽.")
-        con.execute("UPDATE users SET coins=coins-?, next_region_code=? WHERE user_id=?", (REGION_CHOICE_PRICE, code, user["user_id"]))
+        con.execute(
+            "UPDATE users SET coins=coins-?, preferred_region_code=?, next_region_code=NULL WHERE user_id=?",
+            (REGION_CHOICE_PRICE, code, user["user_id"])
+        )
         new_balance = row["coins"] - REGION_CHOICE_PRICE
         con.commit()
     return {"success": True, "coins": new_balance, "region_code": code, "region_name": region_name, "price": REGION_CHOICE_PRICE}
+
+
+@app.post("/api/region-choice/clear")
+def clear_region_choice(authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    with db() as con:
+        con.execute(
+            "UPDATE users SET preferred_region_code=NULL, next_region_code=NULL WHERE user_id=?",
+            (user["user_id"],)
+        )
+    return {"success": True, "preferred_region_code": None}
 
 @app.post("/api/inventory-slots/purchase")
 def purchase_inventory_slots(authorization: str | None = Header(default=None)):
@@ -1711,7 +1725,7 @@ def me(authorization: str | None = Header(default=None)):
         row = con.execute(
             """SELECT u.last_free_spin_at, u.total_spins, u.bonus_spin_progress,
                 u.bonus_spins_pending, u.legendary_spins_pending, u.xp,
-                u.next_region_code, u.inventory_slots, u.rescue_fund_last_claim_at,
+                u.next_region_code, u.preferred_region_code, u.inventory_slots, u.rescue_fund_last_claim_at,
                 (SELECT COUNT(*) FROM plates WHERE owner_id=u.user_id) AS collection_count,
                 (SELECT number FROM plates WHERE owner_id=u.user_id
                     ORDER BY CASE rarity WHEN 'Mythic' THEN 5 WHEN 'Legendary' THEN 5
@@ -1741,6 +1755,7 @@ def me(authorization: str | None = Header(default=None)):
         "bonus_spins_pending": int(row["bonus_spins_pending"]),
         "legendary_spins_pending": int(row["legendary_spins_pending"] or 0),
         "next_region_code": row["next_region_code"],
+        "preferred_region_code": row["preferred_region_code"],
         "rescue_fund_seconds": max(0, 180 - (now - int(user["rescue_fund_last_claim_at"] or 0)))
     }
 
@@ -1854,7 +1869,7 @@ def spin(free: bool = False, bonus: bool = False, legendary: bool = False, autho
 
         row = con.execute(
             """
-            SELECT coins, spins, last_free_spin_at, bonus_spins_pending, legendary_spins_pending, next_region_code, inventory_slots
+            SELECT coins, spins, last_free_spin_at, bonus_spins_pending, legendary_spins_pending, next_region_code, preferred_region_code, inventory_slots
             FROM users WHERE user_id=?
             """,
             (uid,)
@@ -1929,7 +1944,7 @@ def spin(free: bool = False, bonus: bool = False, legendary: bool = False, autho
                 "1 спин - 1 000₽"
             )
 
-        selected_region_code = row["next_region_code"]
+        selected_region_code = row["preferred_region_code"] or row["next_region_code"]
         plate_data = generate_plate_details(forced_rarity="Legendary" if used_legendary_spin else None, forced_region_code=selected_region_code)
 
         number = plate_data["number"]

@@ -1,0 +1,81 @@
+name: Cloudflare staging validation
+
+on:
+  push:
+    branches: [cloudflare-integration]
+  pull_request:
+    branches: [cloudflare-migration]
+    paths:
+      - "cloudflare/**"
+      - "wrangler.jsonc"
+      - "pyproject.toml"
+      - "tests/**"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Wrangler CLI
+        run: npm install --global wrangler@latest
+      - uses: astral-sh/setup-uv@v6
+      - name: Install project and development dependencies
+        run: uv sync --dev
+      - name: Compile Python Worker modules
+        run: uv run python -m compileall -q cloudflare
+      - name: Run unit and parity tests
+        run: uv run python -m unittest discover -s tests -v
+      - name: Verify Pywrangler is available
+        run: uv run pywrangler --help
+      - name: Apply D1 migrations to local database
+        run: uv run pywrangler d1 migrations apply number-rush-db --local
+      - name: Boot local Worker and verify D1 migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Local-only credentials for signed synthetic initData; never deployed.
+          printf 'BOT_TOKEN=number-rush-local-smoke-token\nTELEGRAM_WEBHOOK_SECRET=number-rush-local-webhook-secret\n' > .dev.vars
+          uv run pywrangler dev --ip 127.0.0.1 --port 8787 > /tmp/number-rush-worker.log 2>&1 &
+          worker_pid=$!
+          trap 'kill "$worker_pid" 2>/dev/null || true; rm -f .dev.vars' EXIT
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:8787/health > /tmp/number-rush-health.json; then
+              cat /tmp/number-rush-health.json
+              python -c 'import json; d=json.load(open("/tmp/number-rush-health.json")); assert d.get("ready") is True, d'
+              curl --silent --show-error --fail http://127.0.0.1:8787/api/status > /tmp/number-rush-status.json
+              python -c 'import json; d=json.load(open("/tmp/number-rush-status.json")); assert d.get("ready") is True, d'
+              auth_code=$(curl --silent --output /tmp/number-rush-auth.json --write-out "%{http_code}" http://127.0.0.1:8787/api/me)
+              test "$auth_code" = "401"
+              root_code=$(curl --silent --show-error --output /tmp/number-rush-index.html --write-out "%{http_code}" http://127.0.0.1:8787/ || true)
+              if [ "$root_code" != "200" ]; then
+                echo "Root endpoint returned HTTP $root_code"
+                cat /tmp/number-rush-worker.log
+                cat /tmp/number-rush-index.html
+                exit 1
+              fi
+              grep -q "<title>NUMBER RUSH</title>" /tmp/number-rush-index.html
+              for asset in style.css app.js GOST-R-50577-93.ttf kremlin-night.jpg; do
+                asset_code=$(curl --silent --show-error --output /tmp/number-rush-asset --write-out "%{http_code}" "http://127.0.0.1:8787/$asset" || true)
+                if [ "$asset_code" != "200" ]; then
+                  echo "Static asset /static/$asset returned HTTP $asset_code"
+                  cat /tmp/number-rush-worker.log
+                  exit 1
+                fi
+              done
+              uv run python scripts/smoke_cloudflare_api.py
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/number-rush-worker.log
+          exit 1

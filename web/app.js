@@ -1,4 +1,8 @@
 
+// Staging rollout marker: optimize generation, sale, and reward actions.
+
+// Staging rollout marker: post-spin refresh optimization.
+
 const tg = window.Telegram?.WebApp;
 
 if (tg) {
@@ -469,7 +473,7 @@ let rescueFundEligible = false;
 function renderRescueFund(me) {
     const root = $("rescue-fund");
     if (!root) return;
-    rescueFundEligible = Number(me.coins || 0) < 1000 && Number(me.collection_count || 0) === 0;
+    rescueFundEligible = Number(me.coins || 0) < 1 && Number(me.collection_count || 0) === 0;
     rescueFundSeconds = Number(me.rescue_fund_seconds || 0);
     root.hidden = !rescueFundEligible;
     updateRescueFundButton();
@@ -504,12 +508,12 @@ function updateSpinAvailability() {
     const button = $("spin");
     if (!button) return;
     const legendaryReady = legendarySpinsPending > 0;
-    const insufficient = currentCoins < 1000;
+    const insufficient = currentCoins < 1;
     button.classList.toggle("is-legendary-ready", legendaryReady);
     button.disabled = spinInProgress || (!legendaryReady && insufficient);
     button.innerHTML = legendaryReady
         ? '<span class="legendary-spin-spark">✦</span><span class="legendary-spin-copy"><b>ЛЕГЕНДАРНЫЙ СПИН</b><small>НАЖМИ, ЧТОБЫ ЗАПУСТИТЬ</small></span><span class="legendary-spin-arrow">↗</span>'
-        : insufficient ? "1 СПИН — 1 000₽" : 'ГЕНЕРИРОВАТЬ <span>↗</span>';
+        : insufficient ? "1 СПИН — 1₽" : 'ГЕНЕРИРОВАТЬ <span>↗</span>';
 }
 
 function updateFreeSpinTimer() {
@@ -888,7 +892,7 @@ async function quickSellPlate(plateId) {
         // чтобы не показывать выпавший номер раньше завершения анимации.
         collectionCache = collectionCache.filter(plate => Number(plate.id) !== Number(plateId));
         renderCollection();
-        await refresh();
+        await refresh({ afterSpin: true });
     } catch (e) {
         alert(e.message);
     }
@@ -967,7 +971,7 @@ $("collection-bulk-sell")?.addEventListener("click", async () => {
         }
     }
     renderCollection();
-    await refresh();
+    if (sold > 0) await refresh({ afterSpin: true });
     if (failed.length) alert(`Продано: ${sold}. Не удалось продать: ${failed.join("; ")}`);
 });
 
@@ -1197,7 +1201,9 @@ async function claimDailyStreakReward(card) {
     triggerTapHaptic(card);
     try {
         await api("/api/daily-streak/claim", { method: "POST" });
-        await refresh();
+        await refresh({ afterSpin: true });
+        const streak = await api("/api/daily-streak");
+        renderDailyStreak(streak);
     } catch (error) {
         alert(error.message);
         card.dataset.claiming = "false";
@@ -1270,7 +1276,7 @@ async function claimDailyTask(taskKey, button) {
     try {
         await api(`/api/daily-tasks/${encodeURIComponent(taskKey)}/claim`, { method: "POST" });
         finishRewardClaim(button);
-        refresh().catch(() => {});
+        refresh({ afterSpin: true }).catch(() => {});
     } catch (e) {
         alert(e.message);
         if (button.isConnected) {
@@ -1348,7 +1354,7 @@ async function claimAchievement(key, button) {
     try {
         await api(`/api/achievements/${encodeURIComponent(key)}/claim`, { method: "POST" });
         finishRewardClaim(button);
-        refresh().catch(() => {});
+        refresh({ afterSpin: true }).catch(() => {});
     } catch (e) {
         alert(e.message);
         if (button.isConnected) {
@@ -1701,7 +1707,7 @@ $("leaderboard-content")?.addEventListener("keydown", event => {
     if (player) { event.preventDefault(); showPublicPlayerStats(player.dataset.playerId); }
 });
 
-async function refresh() {
+async function refresh({ afterSpin = false } = {}) {
     const me = await api("/api/me");
     renderProfile(me);
 
@@ -1733,33 +1739,39 @@ async function refresh() {
     }
 
    
-    // Во время прокрутки не показываем выпавший номер в коллекции
-    // до завершения анимации — иначе продажа старого номера раскрывает результат.
-    const latestCollection = await api("/api/collection");
+    // После спина обновляем только данные, которые реально изменились.
+    // При полной загрузке все независимые запросы выполняются одновременно.
+    const optionalRequests = afterSpin ? [] : [
+        api("/api/market"),
+        api("/api/leaderboard"),
+        api("/api/daily-streak"),
+        api("/api/shop"),
+        api("/api/region-choice/options")
+    ];
+    const [
+        latestCollection, dailyTasks, achievements,
+        latestMarket, leaderboard, dailyStreak, shopPackages, regionOptions
+    ] = await Promise.all([
+        api("/api/collection"),
+        api("/api/daily-tasks"),
+        api("/api/achievements"),
+        ...optionalRequests
+    ]);
+
     if (!spinInProgress) {
         collectionCache = latestCollection;
         renderCollection();
     }
-
-    // РЫНОК
-    marketCache = await api("/api/market");
-    renderMarket();
-
-    const leaderboard = await api("/api/leaderboard");
-    renderLeaderboard(leaderboard);
-
-    const dailyStreak = await api("/api/daily-streak");
-    renderDailyStreak(dailyStreak);
-
-    const dailyTasks = await api("/api/daily-tasks");
     renderDailyTasks(dailyTasks);
-
-    const achievements = await api("/api/achievements");
     renderAchievements(achievements);
 
-    const shopPackages = await api("/api/shop");
-    const regionOptions = await api("/api/region-choice/options");
-    renderShop(shopPackages, regionOptions, me.next_region_code || null, collectionSlots);
+    if (!afterSpin) {
+        marketCache = latestMarket;
+        renderMarket();
+        renderLeaderboard(leaderboard);
+        renderDailyStreak(dailyStreak);
+        renderShop(shopPackages, regionOptions, me.next_region_code || null, collectionSlots);
+    }
 }
 
 // =========================================================
@@ -1860,7 +1872,7 @@ async function runSpin(spinType = "paid") {
         updateSpinAvailability();
         updateFreeSpinTimer();
         // Обновляем остальные разделы в фоне, не задерживая кнопку следующей прокрутки.
-        refresh().catch(() => {});
+        refresh({ afterSpin: true }).catch(() => {});
     }
 }
 

@@ -1,0 +1,109 @@
+name: Deploy Number Rush production Worker
+
+# Deploys an isolated production Worker and D1 database.
+# Re-run after Telegram token rotation to refresh Worker secrets. It NEVER changes
+# Telegram's webhook/menu button and NEVER stops the Render production service.
+on:
+  push:
+    branches: [cloudflare-integration]
+    paths:
+      - "cloudflare/**"
+      - "web/**"
+      - "wrangler.jsonc"
+      - "scripts/configure_cloudflare_production.py"
+      - "scripts/smoke_cloudflare_remote.py"
+      - ".github/workflows/cloudflare-production-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-production-worker:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deploy-production]')
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cloudflare-integration
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@v6
+      - name: Install Wrangler
+        run: npm install --global wrangler@latest
+      - name: Verify credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+          test -n "$TELEGRAM_BOT_TOKEN" || { echo "Missing TELEGRAM_BOT_TOKEN"; exit 1; }
+      - name: Install project dependencies
+        run: uv sync --dev
+      - name: Run unit tests and Python syntax checks before provisioning
+        run: |
+          python -m unittest tests.test_cloudflare_stars_payments tests.test_cloudflare_auction_settlement tests.test_sqlite_d1_export tests.test_backup_sqlite_readonly
+          python -m compileall -q cloudflare scripts/configure_cloudflare_production.py scripts/smoke_cloudflare_remote.py
+      - name: Create or reuse isolated production D1 and configure Worker
+        run: python scripts/configure_cloudflare_production.py
+      - name: Apply production D1 migrations
+        run: uv run pywrangler d1 migrations apply number-rush-production-db --remote
+      - name: Configure production Worker secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          webapp_secret="$(python -c 'import hashlib,hmac,os; print(hmac.new(b"WebAppData", os.environ["TELEGRAM_BOT_TOKEN"].encode(), hashlib.sha256).hexdigest())')"
+          webhook_secret="$(python -c 'import hashlib,hmac,os; print(hmac.new(b"NumberRushProductionWebhook", os.environ["TELEGRAM_BOT_TOKEN"].encode(), hashlib.sha256).hexdigest())')"
+          printf '%s' "$TELEGRAM_BOT_TOKEN" | wrangler secret put BOT_TOKEN
+          printf '%s' "$webapp_secret" | wrangler secret put TELEGRAM_WEBAPP_SECRET
+          printf '%s' "$webhook_secret" | wrangler secret put TELEGRAM_WEBHOOK_SECRET
+          unset webapp_secret webhook_secret
+      - name: Deploy production Worker
+        run: uv run pywrangler deploy
+      - name: Verify production health, frontend and auth guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://number-rush-production.babytaape.workers.dev"
+          for attempt in $(seq 1 30); do
+            if curl --silent --show-error --fail "$base/health" > /tmp/number-rush-production-health.json; then
+              cat /tmp/number-rush-production-health.json
+              python -c 'import json; d=json.load(open("/tmp/number-rush-production-health.json")); assert d.get("ready") is True and d.get("database") == "connected" and d.get("production") is True, d'
+              curl --silent --show-error --fail "$base/" | grep -q "<title>NUMBER RUSH</title>"
+              curl --silent --show-error --fail "$base/app.js" -o /tmp/number-rush-production-app.js
+              test -s /tmp/number-rush-production-app.js
+              status="$(curl --silent --output /tmp/number-rush-production-api.json --write-out '%{http_code}' "$base/api/me")"
+              test "$status" = "401"
+              cat /tmp/number-rush-production-api.json
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Production Worker did not become healthy"
+          exit 1
+      - name: Verify Telegram Mini App signature and read APIs
+        id: auth-smoke
+        env:
+          BASE_URL: https://number-rush-production.babytaape.workers.dev
+          SMOKE_USER_ID: "4500000000000001"
+        run: uv run python scripts/smoke_cloudflare_remote.py
+      - name: Remove synthetic smoke-test account
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f wrangler.jsonc ] && grep -q '"name": "number-rush-production"' wrangler.jsonc; then
+            wrangler d1 execute number-rush-production-db --remote --command="DELETE FROM users WHERE user_id = '4500000000000001';"
+          else
+            echo "Production config was not created; no cleanup needed."
+          fi
+
+# Secret refresh retry.

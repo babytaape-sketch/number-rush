@@ -2761,3 +2761,6 @@ def start_telegram_bot():
         target=telegram_polling,
         daemon=True
     ).start()
+
+# Keep the Render fallback compatible with Cloudflare's root asset URLs.
+app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web-root")

@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "number-rush-cloudflare"
+version = "0.2.0"
+description = "NUMBER RUSH FastAPI migration for Cloudflare Workers"
+requires-python = ">=3.13"
+dependencies = [
+  "fastapi",
+]
+
+[tool.setuptools]
+packages = []
+py-modules = []
+
+[dependency-groups]
+dev = [
+  "workers-py",
+  "workers-runtime-sdk",
+  "python-dotenv",
+]

@@ -1,0 +1,105 @@
+name: Cut over Number Rush Telegram bot to Cloudflare production
+
+# Run only after the Render production logs confirm "Telegram bot is disabled".
+# The current production deployment has passed this precondition.
+# This switches Telegram updates and the global Mini App menu button to Cloudflare.
+# Production Worker secrets refreshed and smoke tests passed before this cutover.
+# Retry after repository secret correction.
+on:
+  push:
+    branches: [cloudflare-integration]
+    paths:
+      - ".github/workflows/cloudflare-production-cutover.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cutover-telegram:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[cutover-production]')
+    runs-on: ubuntu-latest
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+    steps:
+      - name: Normalize Telegram token secret
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, re
+          token = os.environ["TELEGRAM_BOT_TOKEN"].strip()
+          assert re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token), "Telegram token secret has an unexpected format"
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write("TELEGRAM_BOT_TOKEN=" + token + "\n")
+          PY
+      - name: Verify credentials and production Worker readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$TELEGRAM_BOT_TOKEN" || { echo "Missing TELEGRAM_BOT_TOKEN"; exit 1; }
+          curl --silent --show-error --fail \
+            "https://number-rush-production.babytaape.workers.dev/health" \
+            -o /tmp/number-rush-production-health.json
+          python - <<'PY'
+          import json
+          health = json.load(open("/tmp/number-rush-production-health.json"))
+          assert health.get("ready") is True, health
+          assert health.get("production") is True, health
+          assert health.get("database") == "connected", health
+          print("Production Worker and D1 are ready.")
+          PY
+      - name: Set Telegram webhook to Cloudflare production
+        shell: bash
+        run: |
+          set -euo pipefail
+          webhook_secret="$(python -c 'import hashlib,hmac,os; print(hmac.new(b"NumberRushProductionWebhook", os.environ["TELEGRAM_BOT_TOKEN"].encode(), hashlib.sha256).hexdigest())')"
+          curl --silent --show-error --fail             --request POST             --data-urlencode 'url=https://number-rush-production.babytaape.workers.dev/telegram/webhook'             --data-urlencode "secret_token=$webhook_secret"             --data-urlencode 'allowed_updates=["message","edited_message","pre_checkout_query"]'             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook"             > /tmp/number-rush-set-webhook.json
+          python - <<'PY'
+          import json
+          result=json.load(open("/tmp/number-rush-set-webhook.json"))
+          assert result.get("ok") is True, result
+          print("Telegram accepted the Cloudflare production webhook.")
+          PY
+          unset webhook_secret
+      - name: Verify Telegram webhook
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getWebhookInfo"             > /tmp/number-rush-webhook-info.json
+          python - <<'PY'
+          import json
+          result=json.load(open("/tmp/number-rush-webhook-info.json"))
+          info=result.get("result", {})
+          expected="https://number-rush-production.babytaape.workers.dev/telegram/webhook"
+          assert result.get("ok") is True and info.get("url") == expected, result
+          print("Verified Telegram webhook URL:", info["url"])
+          PY
+      - name: Point Telegram Mini App menu button to production
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail             --request POST             --data-urlencode 'menu_button={"type":"web_app","text":"Играть","web_app":{"url":"https://number-rush-production.babytaape.workers.dev"}}'             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setChatMenuButton"             > /tmp/number-rush-set-menu.json
+          python - <<'PY'
+          import json
+          result=json.load(open("/tmp/number-rush-set-menu.json"))
+          assert result.get("ok") is True, result
+          PY
+      - name: Verify production Mini App menu button
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getChatMenuButton"             > /tmp/number-rush-menu-info.json
+          python - <<'PY'
+          import json
+          result=json.load(open("/tmp/number-rush-menu-info.json"))
+          button=result.get("result", {})
+          url=button.get("web_app", {}).get("url")
+          expected="https://number-rush-production.babytaape.workers.dev"
+          assert result.get("ok") is True and (url or "").rstrip("/") == expected.rstrip("/"), result
+          print("Verified Telegram menu button opens Cloudflare production.")
+          PY
+
+# Retry guarded cutover after production Worker secret refresh.
+
+# Accept Telegram's canonical trailing slash in returned Web App URL.

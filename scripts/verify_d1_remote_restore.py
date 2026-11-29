@@ -71,7 +71,7 @@ def main() -> None:
     sql = backup.read_text(encoding="utf-8")
     safe_sql = "\n".join(
         line for line in sql.splitlines()
-        if not re.match(r"^\\s*(?:BEGIN(?:\\s+TRANSACTION)?|COMMIT|END(?:\\s+TRANSACTION)?|PRAGMA)\\b", line, re.I)
+        if not re.match(r"^\s*(?:BEGIN(?:\s+TRANSACTION)?|COMMIT|END(?:\s+TRANSACTION)?|PRAGMA)\b", line, re.I)
     ) + "\n"
 
     with tempfile.TemporaryDirectory(prefix="number-rush-d1-remote-restore-") as temp_dir:

@@ -1,6 +1,7 @@
 name: Deploy Number Rush production Worker
 
-# Deploys an isolated production Worker and D1 database. It NEVER changes
+# Deploys an isolated production Worker and D1 database.
+# Re-run after Telegram token rotation to refresh Worker secrets. It NEVER changes
 # Telegram's webhook/menu button and NEVER stops the Render production service.
 on:
   push:

@@ -1581,7 +1581,7 @@ function renderShop(packages, regionOptions = [], pendingRegionCode = null, inve
     }).join("");
 }
 
-$("hero")?.addEventListener("input", event => {
+document.querySelector(".hero")?.addEventListener("input", event => {
     if (event.target.id !== "shop-region-search") return;
     const search = event.target.value.trim().toLocaleLowerCase("ru");
     const select = $("shop-region-select");

@@ -15,7 +15,7 @@ from payment_logic import validate_star_payment  # shared pre-checkout and charg
 
 app = FastAPI(title="NUMBER RUSH API", docs_url=None, redoc_url=None)
 
-PROGRESS_HTML = """<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NUMBER RUSH</title><body style="font:16px system-ui;max-width:760px;margin:40px auto;padding:0 18px;background:#0b1018;color:#edf2f8"><h1>NUMBER RUSH — Cloudflare staging</h1><p>Render остаётся основной версией до полной проверки переноса.</p><p>Проверка API: <a href="/health">/health</a></p></body></html>"""
+PROGRESS_HTML = """<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NUMBER RUSH</title><body style="font:16px system-ui;max-width:760px;margin:40px auto;padding:0 18px;background:#0b1018;color:#edf2f8"><h1>NUMBER RUSH — Cloudflare Worker</h1><p>Игровой сервер NUMBER RUSH.</p><p>Проверка API: <a href="/health">/health</a></p></body></html>"""
 
 RARITY_RU = {"Common": "Обычный", "Uncommon": "Необычный", "Rare": "Редкий", "Epic": "Эпический", "Legendary": "Легендарный", "Mythic": "Легендарный"}
 
@@ -128,7 +128,9 @@ async def deliver_market_notifications(env):
 
 @app.get("/health")
 async def health(request: Request):
-    result = {"ok": True, "ready": False, "service": "NUMBER RUSH Cloudflare staging", "runtime": "fastapi", "production": False, "database": "unavailable", "tables": []}
+    is_production = str(getattr(request.scope["env"], "APP_ENV", "staging")).lower() == "production"
+    service_name = "NUMBER RUSH Cloudflare production" if is_production else "NUMBER RUSH Cloudflare staging"
+    result = {"ok": True, "ready": False, "service": service_name, "runtime": "fastapi", "production": is_production, "database": "unavailable", "tables": []}
     try:
         rows = await db(request).prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all()
         result["database"] = "connected"

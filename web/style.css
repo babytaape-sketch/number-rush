@@ -4413,3 +4413,17 @@ header { margin-bottom: 8px; }
 .region-picker-cancel,.region-picker-actions .shop-region-buy { min-height:42px; border-radius:11px; font-weight:900; }
 .region-picker-cancel { border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.06); color:#e7eaf0; }
 @media(max-width:520px) { .region-picker-modal { padding:16px; } .region-picker-select { min-height:190px; } }
+
+
+/* Region button matches the translucent free-spin control */
+.hero-region-choice .hero-region-open {
+    color: #dceeff;
+    border: 1.5px solid rgba(120, 190, 220, .58);
+    background: linear-gradient(110deg, rgba(54, 112, 150, .34), rgba(91, 157, 184, .27));
+    box-shadow: 0 4px 18px rgba(70, 145, 185, .08), inset 0 1px 0 rgba(255,255,255,.09);
+    font-weight: 700;
+    letter-spacing: .45px;
+    -webkit-font-smoothing: antialiased;
+    transition: background .18s ease, border-color .18s ease, transform .18s ease;
+}
+.hero-region-choice .hero-region-open:active { transform: scale(.985); }

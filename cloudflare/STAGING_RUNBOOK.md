@@ -37,8 +37,7 @@ secrets under Settings → Secrets and variables → Actions:
 
 Optionally add `TELEGRAM_BOT_TOKEN` — the existing `@Number_Rush_Bot` token. The deploy workflow derives the Telegram WebApp HMAC key in the GitHub runner and stores only that derived key as staging Worker secret `TELEGRAM_WEBAPP_SECRET` (the raw bot token is not sent to Cloudflare), then runs a remote authenticated smoke test with synthetic initData signed using that token. This verifies the HMAC configuration without changing the production bot webhook or sending real Telegram updates. The smoke test creates one synthetic user in staging D1 and only reads the remaining API endpoints.
 
-After adding the Cloudflare secrets (and optionally `TELEGRAM_BOT_TOKEN`), request a staging deployment. The deploy workflow runs
-only for an explicit `[deploy-staging]` commit on `cloudflare-integration`
+After adding the Cloudflare secrets (and optionally `TELEGRAM_BOT_TOKEN`), request a staging deployment. To deploy after adding or changing secrets, create an explicit `[deploy-staging]` commit on `cloudflare-integration`
 (or via workflow_dispatch when available). This prevents ordinary code pushes
 from automatically deploying. The workflow
 applies migrations only to the D1 database configured in wrangler.jsonc and

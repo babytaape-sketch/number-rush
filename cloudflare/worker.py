@@ -363,9 +363,14 @@ async def settle_due_auctions(request: Request, now: int | None = None):
 async def market(request: Request):
     user = await current_user(request)
     await settle_due_auctions(request)
-    # Fetch listing data and auction aggregates in one indexed query. The previous
-    # implementation issued up to three additional D1 requests per auction.
-    rows = await db(request).prepare("""SELECT l.*, p.number, p.rarity,
+    try:
+        page_size = min(50, max(1, int(request.query_params.get("limit", "30"))))
+        before_id = int(request.query_params["before_id"]) if request.query_params.get("before_id") else None
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Некорректные параметры страницы рынка.")
+    # Cursor pagination bounds the response and D1 work to a small newest-first
+    # window. The cursor is the last listing ID from the previous page.
+    query = """SELECT l.*, p.number, p.rarity,
         (SELECT json_group_array(json_object(
             'id', b.id, 'listing_id', b.listing_id, 'bidder_id', b.bidder_id,
             'max_bid', b.max_bid, 'created_at', b.created_at,
@@ -383,7 +388,10 @@ async def market(request: Request):
         ) h) AS bid_history_json,
         (SELECT COUNT(*) FROM auction_bid_history h WHERE h.listing_id=l.id) AS bid_count
         FROM listings l JOIN plates p ON p.id=l.plate_id
-        ORDER BY l.id DESC""").all()
+        WHERE (? IS NULL OR l.id < ?)
+        ORDER BY l.id DESC LIMIT ?"""
+    rows = await db(request).prepare(query).bind(before_id, before_id, page_size + 1).all()
+    has_more = len(rows.results) > page_size
     result = []
     for row in rows.results:
         item = dict(row)
@@ -409,7 +417,13 @@ async def market(request: Request):
         item["my_max_bid"] = int(my_bid["max_bid"]) if my_bid else None
         item["my_auto_bid"] = bool(my_bid["auto_bid"]) if my_bid else False
         result.append(item)
-    return result
+    if has_more:
+        result = result[:page_size]
+    return {
+        "items": result,
+        "has_more": has_more,
+        "next_cursor": result[-1]["listing_id"] if result else None,
+    }
 
 
 @app.post("/api/market/list")

@@ -65,6 +65,15 @@ def call(path: str, method: str = "GET", body=None, auth: bool = True,
         return raw.decode("utf-8", errors="replace")
 
 
+def market_items(payload):
+    """Normalize the paginated market envelope and validate its contract."""
+    assert isinstance(payload, dict), payload
+    assert isinstance(payload.get("items"), list), payload
+    assert isinstance(payload.get("has_more"), bool), payload
+    assert payload.get("next_cursor") is None or isinstance(payload.get("next_cursor"), int), payload
+    return payload["items"]
+
+
 def main():
     # Health and both missing/invalid Telegram authentication must fail closed.
     health = call("/health", auth=False)
@@ -80,7 +89,7 @@ def main():
 
     # Exercise the read APIs used by the Mini App.
     for path in (
-        "/api/collection", "/api/market", "/api/leaderboard",
+        "/api/collection", "/api/market?limit=30", "/api/leaderboard",
         "/api/daily-streak", "/api/daily-tasks", "/api/achievements",
         "/api/shop", "/api/region-choice/options",
         "/api/player/" + str(USER_ID),
@@ -99,8 +108,9 @@ def main():
         body={"plate_id": plate_id, "price": 100, "listing_type": "fixed"},
     )
     assert listed["ok"] is True, listed
-    market = call("/api/market")
-    assert any(int(item["plate_id"]) == int(plate_id) for item in market), market
+    market_payload = call("/api/market?limit=30")
+    market = market_items(market_payload)
+    assert any(int(item["plate_id"]) == int(plate_id) for item in market), market_payload
 
     listing = next(item for item in market if int(item["plate_id"]) == int(plate_id))
     canceled = call(f"/api/market/{listing['id']}/cancel", method="POST")
@@ -109,9 +119,14 @@ def main():
     assert sold["ok"] is True and sold["coins_added"] > 0, sold
     assert call("/api/collection") == []
 
+    # Page size is clamped to the supported range; malformed cursors are rejected.
+    clamped_page = call("/api/market?limit=0")
+    assert isinstance(clamped_page, dict) and isinstance(clamped_page.get("items"), list), clamped_page
+    call("/api/market?before_id=not-an-integer", expected=400)
+
     # The free-spin cooldown is enforced after the first successful spin.
     call("/api/spin?free=true", method="POST", expected=400)
-    print("Local Worker API smoke passed: auth, profile, read APIs, spin, collection, market listing/cancel, quick-sell, cooldown, webhook guard.")
+    print("Local Worker API smoke passed: auth, profile, read APIs, spin, collection, paginated market, listing/cancel, quick-sell, pagination validation, cooldown, webhook guard.")
 
 
 if __name__ == "__main__":

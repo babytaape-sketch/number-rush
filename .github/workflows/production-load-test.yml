@@ -1,0 +1,54 @@
+name: Number Rush bounded read-only load test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/production-load-test.yml"
+      - "scripts/readonly_load_test.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: number-rush-production-load-test
+  cancel-in-progress: false
+
+jobs:
+  bounded-read-only-load-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check load-test script syntax
+        run: node --check scripts/readonly_load_test.mjs
+      - name: Prepare reports
+        run: mkdir -p load-test-reports
+      - name: Warm up and measure staging Worker and D1 readiness
+        env:
+          BASE_URL: https://number-rush-staging.babytaape.workers.dev
+          CONCURRENCY: "5"
+          DURATION_SECONDS: "30"
+          REQUEST_INTERVAL_MS: "250"
+        run: node scripts/readonly_load_test.mjs | tee load-test-reports/staging.json
+      - name: Measure production Worker and D1 readiness with bounded read-only traffic
+        env:
+          BASE_URL: https://number-rush-production.babytaape.workers.dev
+          CONCURRENCY: "5"
+          DURATION_SECONDS: "30"
+          REQUEST_INTERVAL_MS: "250"
+        run: node scripts/readonly_load_test.mjs | tee load-test-reports/production.json
+      - name: Upload latency and throughput report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: number-rush-load-test-${{ github.run_id }}
+          path: load-test-reports/
+          retention-days: 90
+          if-no-files-found: warn

@@ -47,20 +47,29 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Pywrangler's dev server rejects a root requirements.txt; preserve it for Render.
+          mv requirements.txt /tmp/number-rush-requirements.txt
+          restore_requirements() {
+            if [ -f /tmp/number-rush-requirements.txt ]; then
+              mv /tmp/number-rush-requirements.txt requirements.txt
+            fi
+            rm -f .dev.vars
+          }
+          trap restore_requirements EXIT
           # Local-only credentials for signed synthetic initData; never deployed.
           printf 'BOT_TOKEN=number-rush-local-smoke-token\nTELEGRAM_WEBHOOK_SECRET=number-rush-local-webhook-secret\n' > .dev.vars
           uv run pywrangler dev --ip 127.0.0.1 --port 8787 > /tmp/number-rush-worker.log 2>&1 &
           worker_pid=$!
-          trap 'kill "$worker_pid" 2>/dev/null || true; rm -f .dev.vars' EXIT
+          trap 'kill "$worker_pid" 2>/dev/null || true; restore_requirements' EXIT
           for attempt in $(seq 1 60); do
-            if curl --silent --fail http://127.0.0.1:8787/health > /tmp/number-rush-health.json; then
+            if curl --silent --fail --max-time 3 http://127.0.0.1:8787/health > /tmp/number-rush-health.json; then
               cat /tmp/number-rush-health.json
               python -c 'import json; d=json.load(open("/tmp/number-rush-health.json")); assert d.get("ready") is True, d'
-              curl --silent --show-error --fail http://127.0.0.1:8787/api/status > /tmp/number-rush-status.json
+              curl --silent --show-error --fail --max-time 5 http://127.0.0.1:8787/api/status > /tmp/number-rush-status.json
               python -c 'import json; d=json.load(open("/tmp/number-rush-status.json")); assert d.get("ready") is True, d'
-              auth_code=$(curl --silent --output /tmp/number-rush-auth.json --write-out "%{http_code}" http://127.0.0.1:8787/api/me)
+              auth_code=$(curl --silent --max-time 5 --output /tmp/number-rush-auth.json --write-out "%{http_code}" http://127.0.0.1:8787/api/me)
               test "$auth_code" = "401"
-              root_code=$(curl --silent --show-error --output /tmp/number-rush-index.html --write-out "%{http_code}" http://127.0.0.1:8787/ || true)
+              root_code=$(curl --silent --show-error --max-time 5 --output /tmp/number-rush-index.html --write-out "%{http_code}" http://127.0.0.1:8787/ || true)
               if [ "$root_code" != "200" ]; then
                 echo "Root endpoint returned HTTP $root_code"
                 cat /tmp/number-rush-worker.log
@@ -69,7 +78,7 @@ jobs:
               fi
               grep -q "<title>NUMBER RUSH</title>" /tmp/number-rush-index.html
               for asset in style.css app.js GOST-R-50577-93.ttf kremlin-night.jpg; do
-                asset_code=$(curl --silent --show-error --output /tmp/number-rush-asset --write-out "%{http_code}" "http://127.0.0.1:8787/$asset" || true)
+                asset_code=$(curl --silent --show-error --max-time 5 --output /tmp/number-rush-asset --write-out "%{http_code}" "http://127.0.0.1:8787/$asset" || true)
                 if [ "$asset_code" != "200" ]; then
                   echo "Static asset /static/$asset returned HTTP $asset_code"
                   cat /tmp/number-rush-worker.log

@@ -1013,7 +1013,7 @@ GOLD_SERIES = [
 ]
 
 WORD_SERIES = [
-    "ВАМ", "ВАУ", "ХАМ", "ХЕР", "УХА",
+    "ВАМ", "ВАУ", "ХАМ", "ХЕР", "ОВН", "УХА",
     "НОТ", "ВОТ", "ТАМ", "ОСА", "МУР",
     "СРУ", "МНУ", "ГНУ", "ОРУ"
 ]
@@ -1031,6 +1031,8 @@ LADDER_DIGITS = {
 }
 
 BEAUTIFUL_DIGITS = SPECIAL_DIGITS | LADDER_DIGITS
+
+RARE_WITH_PLAIN_DIGITS = {"ХАМ", "ХЕР", "ОВН", "ОСА"}
 
 
 def pick_region():
@@ -1183,6 +1185,11 @@ def classify_plate(letters, digits, region_code):
         base = "Uncommon"
     else:
         base = "Common"
+
+    # These four word series stay Rare even with ordinary digits (except 000).
+    if letters in RARE_WITH_PLAIN_DIGITS and digits not in BEAUTIFUL_DIGITS:
+        if _rarity_rank(base) < _rarity_rank("Rare"):
+            base = "Rare"
 
     # Region matching is an additional, independent signal. Exact body/code match
     # or another code assigned to the same region raises at most one tier.

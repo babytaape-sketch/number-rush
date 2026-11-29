@@ -43,9 +43,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Local-only credentials for signed synthetic initData; never deployed.
+          printf 'BOT_TOKEN=number-rush-local-smoke-token\nTELEGRAM_WEBHOOK_SECRET=number-rush-local-webhook-secret\n' > .dev.vars
           uv run pywrangler dev --ip 127.0.0.1 --port 8787 > /tmp/number-rush-worker.log 2>&1 &
           worker_pid=$!
-          trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
+          trap 'kill "$worker_pid" 2>/dev/null || true; rm -f .dev.vars' EXIT
           for attempt in $(seq 1 60); do
             if curl --silent --fail http://127.0.0.1:8787/health > /tmp/number-rush-health.json; then
               cat /tmp/number-rush-health.json
@@ -70,6 +72,7 @@ jobs:
                   exit 1
                 fi
               done
+              uv run python scripts/smoke_cloudflare_api.py
               exit 0
             fi
             sleep 2

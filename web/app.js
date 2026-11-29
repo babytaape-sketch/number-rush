@@ -2029,7 +2029,7 @@ async function runSpin(spinType = "paid") {
         const collectionSync = api("/api/collection").then(latestCollection => {
             collectionCache = latestCollection;
             renderCollection();
-        });
+        }).catch(() => {});
 
         const coinsElement = $("coins");
         const spinsElement = $("spins");

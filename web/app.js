@@ -1609,7 +1609,7 @@ function renderShop(packages, regionOptions = [], pendingRegionCode = null, inve
     }).join("");
 }
 
-$("shop")?.addEventListener("input", event => {
+$("hero")?.addEventListener("input", event => {
     if (event.target.id !== "shop-region-search") return;
     const search = event.target.value.trim().toLocaleLowerCase("ru");
     const select = $("shop-region-select");
@@ -1645,13 +1645,14 @@ $("shop")?.addEventListener("click", event => {
         purchaseInventorySlots(slotsButton);
         return;
     }
-    const regionButton = event.target.closest("[data-buy-region-choice]");
-    if (regionButton) {
-        purchaseRegionChoice(regionButton);
-        return;
-    }
     const buyButton = event.target.closest("[data-buy-package]");
     if (buyButton) buyStarPackage(buyButton.dataset.buyPackage, buyButton);
+});
+
+
+$("hero")?.addEventListener("click", event => {
+    const regionButton = event.target.closest("[data-buy-region-choice]");
+    if (regionButton) purchaseRegionChoice(regionButton);
 });
 
 async function purchaseInventorySlots(button) {

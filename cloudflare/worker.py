@@ -11,6 +11,7 @@ from js import fetch, Object
 from pyodide.ffi import to_js
 from plate_knowledge import analyze_standard_plate, market_plate_tags
 from telegram_auth import validate_telegram_init_data
+from payment_logic import validate_star_payment
 
 app = FastAPI(title="NUMBER RUSH API", docs_url=None, redoc_url=None)
 
@@ -1564,13 +1565,15 @@ async def telegram_webhook(request: Request):
         error_message = "Счёт недействителен. Открой магазин и попробуй снова."
         try:
             payload = json.loads(pre_checkout.get("invoice_payload") or "{}")
-            package = STAR_PACKAGES.get(payload.get("package_id"))
+            package_id = payload.get("package_id")
+            package = STAR_PACKAGES.get(package_id)
             uid = str(payload.get("user_id") or "")
-            valid = bool(package
-                and uid == str((pre_checkout.get("from") or {}).get("id"))
-                and pre_checkout.get("currency") == "XTR"
-                and int(pre_checkout.get("total_amount") or 0) == int(package["stars"])
-                and int(payload.get("coins", -1)) == int(package["coins"]))
+            valid = validate_star_payment(
+                package_id, package, payload,
+                sender_id=(pre_checkout.get("from") or {}).get("id"),
+                currency=pre_checkout.get("currency"),
+                total_amount=pre_checkout.get("total_amount"),
+            )
             if valid and package["type"] == "plate":
                 owned = await database.prepare("SELECT COUNT(*) AS n FROM plates WHERE owner_id=?").bind(uid).first()
                 capacity = await database.prepare("SELECT inventory_slots,legendary_spins_pending FROM users WHERE user_id=?").bind(uid).first()
@@ -1593,14 +1596,19 @@ async def telegram_webhook(request: Request):
     if payment:
         try:
             payload = json.loads(payment.get("invoice_payload") or "{}")
-            package = STAR_PACKAGES.get(payload.get("package_id"))
+            package_id = payload.get("package_id")
+            package = STAR_PACKAGES.get(package_id)
             uid = str(payload.get("user_id") or "")
             sender_id = str((message.get("from") or {}).get("id") or "")
             charge_id = payment.get("telegram_payment_charge_id")
-            if (not package or uid != sender_id
-                or payment.get("currency") != "XTR"
-                or int(payment.get("total_amount") or 0) != int(package["stars"])
-                or int(payload.get("coins", -1)) != int(package["coins"]) or not charge_id):
+            if not validate_star_payment(
+                package_id, package, payload,
+                sender_id=sender_id,
+                currency=payment.get("currency"),
+                total_amount=payment.get("total_amount"),
+                charge_id=charge_id,
+                require_charge_id=True,
+            ):
                 return {"ok":True}
             now = int(time.time())
             insert = database.prepare("""INSERT OR IGNORE INTO star_payments

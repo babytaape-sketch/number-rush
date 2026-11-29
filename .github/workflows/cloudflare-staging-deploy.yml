@@ -51,7 +51,7 @@ jobs:
           if [ -z "$TELEGRAM_BOT_TOKEN" ]; then
             echo "TELEGRAM_BOT_TOKEN is not configured; authenticated remote smoke test will be skipped."
           else
-            printf '%s' "$TELEGRAM_BOT_TOKEN" | uv run pywrangler secret put BOT_TOKEN
+            printf '%s' "$TELEGRAM_BOT_TOKEN" | wrangler secret put BOT_TOKEN
           fi
       - name: Deploy staging Worker
         run: uv run pywrangler deploy

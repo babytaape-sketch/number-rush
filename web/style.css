@@ -789,7 +789,7 @@ footer {
 }
 @font-face {
     font-family: "GOSTPlate";
-    src: url("/static/GOST-R-50577-93.ttf") format("truetype");
+    src: url("/GOST-R-50577-93.ttf") format("truetype");
     font-weight: 400;
     font-style: normal;
 }

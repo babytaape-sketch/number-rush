@@ -1,7 +1,6 @@
-rarity,target_weight_pct,acceptance_factor,expected_output_share_pct,simulated_count_1m,simulated_share_pct,reward
-Common,65.0,1.0,65.3459,653765,65.3765,10
-Uncommon,22.0,1.0,22.1171,221019,22.1019,25
-Rare,9.0,1.0,9.0479,90204,9.0204,60
-Epic,3.0,14/17,2.4837,24945,2.4945,150
-Legendary,0.8,1.0,0.8043,8088,0.8088,500
-Mythic,0.2,1.0,0.2011,1979,0.1979,2000
+rarity,target_weight_pct,simulated_count_1m,simulated_share_pct,reward
+Common,72.581818,731212,73.1212,100
+Uncommon,15.121212,145242,14.5242,250
+Rare,9.072727,91108,9.1108,600
+Epic,3.024242,30402,3.0402,1500
+Legendary,0.200000,2036,0.2036,5000

@@ -1191,9 +1191,12 @@ def classify_plate(letters, digits, region_code):
         if _rarity_rank(base) < _rarity_rank("Rare"):
             base = "Rare"
 
-    # Region matching is an additional, independent signal. Exact body/code match
-    # or another code assigned to the same region raises at most one tier.
-    # It never turns an already-Epic pattern into Legendary by itself.
+    # Exact three-digit region match (e.g. 041 for region 41) is at least Uncommon.
+    # It must never be classified as an ordinary plate, even when the letters are plain.
+    if digits == region_code.zfill(3) and _rarity_rank(base) < _rarity_rank("Uncommon"):
+        base = "Uncommon"
+
+    # Other codes assigned to the same region family raise rarity by one tier.
     if region_digit_match_kind(digits, region_code) and _rarity_rank(base) < _rarity_rank("Epic"):
         base = _rarity_from_rank(_rarity_rank(base) + 1)
 
@@ -2836,3 +2839,27 @@ def start_telegram_bot():
 
 # Keep the Render fallback compatible with Cloudflare's root asset URLs.
 app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web-root")
+
+
+# Ensure exact region-code matches are never left Common in existing collections.
+with db() as con:
+    migration_id = "exact_region_digit_match_min_uncommon_2026_11"
+    if not con.execute("SELECT 1 FROM app_migrations WHERE migration_id=?", (migration_id,)).fetchone():
+        rows = con.execute("SELECT id, number FROM plates").fetchall()
+        for row in rows:
+            parts = str(row["number"] or "").strip().split()
+            if len(parts) != 2 or len(parts[0]) != 6:
+                continue
+            body, region_code = parts
+            digits = body[1:4]
+            if digits == str(region_code).zfill(3):
+                current = con.execute("SELECT rarity FROM plates WHERE id=?", (row["id"],)).fetchone()
+                if current and current["rarity"] == "Common":
+                    con.execute("UPDATE plates SET rarity='Uncommon' WHERE id=?", (row["id"],))
+        con.execute(
+            """UPDATE users SET rare_plates=(
+                SELECT COUNT(*) FROM plates WHERE plates.owner_id=users.user_id
+                AND plates.rarity IN ('Rare','Epic','Legendary')
+            )"""
+        )
+        con.execute("INSERT INTO app_migrations (migration_id, applied_at) VALUES (?, ?)", (migration_id, int(time.time())))

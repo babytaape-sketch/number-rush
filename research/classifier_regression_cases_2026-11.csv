@@ -3,7 +3,7 @@ plate,digits,letters,region,expected_tier,reason
 О100ОО 77,100,ООО,77,Legendary,Confirmed ООО-77 series plus special digits 100
 А777АА 77,777,ААА,77,Legendary,Confirmed ААА-77 series plus special digits 777
 Х777ХХ 77,777,ХХХ,77,Epic,Triple digits and triple letters; region family cannot raise Epic further
-ААА123 77,123,ААА,77,Epic,Triple letters independently Epic
+А123АА 77,123,ААА,77,Epic,Triple letters independently Epic
 А001ВС 01,001,АВС,01,Epic,001 is Rare and matches Adygea code 01 after zero-padding
 А101ВС 01,101,АВС,01,Epic,Mirror digits are Rare and 101 is another Adygea code
 А010ВС 10,010,АВС,10,Epic,Mirror digits are Rare and 010 matches region 10 after zero-padding

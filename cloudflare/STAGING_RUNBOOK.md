@@ -53,6 +53,33 @@ In a second terminal, check http://127.0.0.1:8787/health. Expected:
    frontend, Telegram initData authorization, spins, inventory, marketplace,
    auction settlement, notifications and payment flows with test accounts.
 
+## Existing Render SQLite data export
+
+Only export data after the current production database has been safely obtained.
+Do not redeploy or restart a free Render service to add an export endpoint: its
+local filesystem is ephemeral and may be cleared on restart or spin-down.
+
+With a private copy of the SQLite file available locally, run:
+
+~~~bash
+python scripts/export_sqlite_to_d1.py /path/to/number_rush.db \
+  --output number_rush_d1_import.sql
+~~~
+
+The exporter checks source tables and columns against the current D1 migrations,
+then writes one INSERT statement per row. Review the printed row counts and
+reconcile them against the source before importing. The SQL file contains player
+data; keep it private and never commit it.
+
+After applying migrations to the intended **staging** D1 database, import with:
+
+~~~bash
+npx wrangler d1 execute number-rush-db --remote --file=number_rush_d1_import.sql
+~~~
+
+This command targets the database configured in wrangler.jsonc. Do not run it
+against production until a separate cutover plan and backup are approved.
+
 ## Telegram webhook — do not switch production prematurely
 
 Only after an approved cutover, and after confirming the Render process has

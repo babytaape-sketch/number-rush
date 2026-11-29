@@ -1733,32 +1733,40 @@ async function refresh() {
     }
 
    
-    // Во время прокрутки не показываем выпавший номер в коллекции
-    // до завершения анимации — иначе продажа старого номера раскрывает результат.
-    const latestCollection = await api("/api/collection");
+    // Независимые разделы загружаем параллельно, чтобы сетевые задержки
+    // не складывались друг с другом при каждом обновлении интерфейса.
+    const [
+        latestCollection,
+        latestMarket,
+        leaderboard,
+        dailyStreak,
+        dailyTasks,
+        achievements,
+        shopPackages,
+        regionOptions
+    ] = await Promise.all([
+        api("/api/collection"),
+        api("/api/market"),
+        api("/api/leaderboard"),
+        api("/api/daily-streak"),
+        api("/api/daily-tasks"),
+        api("/api/achievements"),
+        api("/api/shop"),
+        api("/api/region-choice/options")
+    ]);
+
+    // Во время прокрутки не показываем выпавший номер до завершения анимации.
     if (!spinInProgress) {
         collectionCache = latestCollection;
         renderCollection();
     }
 
-    // РЫНОК
-    marketCache = await api("/api/market");
+    marketCache = latestMarket;
     renderMarket();
-
-    const leaderboard = await api("/api/leaderboard");
     renderLeaderboard(leaderboard);
-
-    const dailyStreak = await api("/api/daily-streak");
     renderDailyStreak(dailyStreak);
-
-    const dailyTasks = await api("/api/daily-tasks");
     renderDailyTasks(dailyTasks);
-
-    const achievements = await api("/api/achievements");
     renderAchievements(achievements);
-
-    const shopPackages = await api("/api/shop");
-    const regionOptions = await api("/api/region-choice/options");
     renderShop(shopPackages, regionOptions, me.next_region_code || null, collectionSlots);
 }
 

@@ -63,7 +63,7 @@ jobs:
               fi
               grep -q "<title>NUMBER RUSH</title>" /tmp/number-rush-index.html
               for asset in style.css app.js GOST-R-50577-93.ttf kremlin-night.jpg; do
-                asset_code=$(curl --silent --show-error --output /tmp/number-rush-asset --write-out "%{http_code}" "http://127.0.0.1:8787/static/$asset" || true)
+                asset_code=$(curl --silent --show-error --output /tmp/number-rush-asset --write-out "%{http_code}" "http://127.0.0.1:8787/$asset" || true)
                 if [ "$asset_code" != "200" ]; then
                   echo "Static asset /static/$asset returned HTTP $asset_code"
                   cat /tmp/number-rush-worker.log

@@ -1370,7 +1370,8 @@ def get_plate_tags(letters, digits, region_code=None):
             tags.append("Цифры совпадают с кодом региона с ведущим нулём")
 
     match_kind = region_digit_match_kind(digits, region_code)
-    if match_kind == "exact":
+    has_exact_region_tag = any("совпадают с кодом региона" in tag.lower() for tag in tags)
+    if match_kind == "exact" and not has_exact_region_tag:
         tags.append("Цифры совпадают с кодом региона")
     elif match_kind == "same_region_family":
         tags.append("Цифры совпадают с другим кодом этого же региона")

@@ -1,4 +1,5 @@
 """NUMBER RUSH: Cloudflare Workers ASGI API backed by D1."""
+# Production source of truth is main; temporary 1 RUB pricing remains staging-only.
 # Staging rollout marker: keep production isolated until staging verification passes.
 import hashlib
 import hmac

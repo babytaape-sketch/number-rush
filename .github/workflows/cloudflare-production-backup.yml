@@ -55,5 +55,5 @@ jobs:
           path: |
             ${{ env.BACKUP_FILE }}
             ${{ env.BACKUP_FILE }}.sha256
-          retention-days: 30
+          retention-days: 90
           if-no-files-found: error

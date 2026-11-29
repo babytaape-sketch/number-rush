@@ -4395,3 +4395,21 @@ header { margin-bottom: 8px; }
 .hero-region-compact.is-pending { align-items:center; text-align:center; color:#ffe0a0; font-size:12px; font-weight:900; }
 .hero-region-compact.is-pending small { color:#9fe0b0; font-size:10px; }
 @media(max-width:520px) { .hero-utility-row { gap:7px; } .hero-utility-row > .free-spin-button { min-height:54px; padding:8px 5px; } .hero-region-compact { padding:6px; gap:6px; } }
+
+
+/* Branded region picker opened from the compact home button */
+.hero-region-choice { align-items:stretch; }
+.hero-region-choice .hero-region-open { width:100%; min-height:58px; margin:0; padding:9px 7px; font-size:clamp(10px,2.4vw,14px); }
+.region-picker-overlay { position:fixed; inset:0; z-index:10060; display:flex; align-items:center; justify-content:center; padding:18px; background:rgba(3,8,14,.82); backdrop-filter:blur(7px); }
+.region-picker-modal { width:min(100%,390px); max-height:min(82vh,620px); overflow:auto; padding:20px; border:1px solid rgba(218,174,87,.55); border-radius:20px; background:linear-gradient(155deg,#1b2b3b,#0d151e 82%); box-shadow:0 24px 80px rgba(0,0,0,.55); color:#f5ead5; }
+.region-picker-heading { margin:0 0 14px; color:#f4ce82; text-align:center; font-size:15px; font-weight:950; letter-spacing:1.2px; }
+.region-picker-search,.region-picker-select { display:block; width:100%; border:1px solid rgba(218,174,87,.35); border-radius:11px; background:#0b131c; color:#f8f1e4; font:inherit; outline:none; }
+.region-picker-search { min-height:44px; margin-bottom:10px; padding:0 13px; }
+.region-picker-search:focus,.region-picker-select:focus { border-color:#e4b85e; box-shadow:0 0 0 2px rgba(228,184,94,.12); }
+.region-picker-select { min-height:210px; padding:6px; }
+.region-picker-select option { padding:8px; border-radius:6px; }
+.region-picker-empty { padding:12px; color:#b9c3cf; text-align:center; font-size:13px; }
+.region-picker-actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
+.region-picker-cancel,.region-picker-actions .shop-region-buy { min-height:42px; border-radius:11px; font-weight:900; }
+.region-picker-cancel { border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.06); color:#e7eaf0; }
+@media(max-width:520px) { .region-picker-modal { padding:16px; } .region-picker-select { min-height:190px; } }

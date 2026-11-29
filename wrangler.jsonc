@@ -7,6 +7,9 @@
     "python_workers"
   ],
   "workers_dev": true,
+  "vars": {
+    "WEB_APP_URL": "https://number-rush-staging.babytaape.workers.dev"
+  },
   "d1_databases": [
     {
       "binding": "DB",

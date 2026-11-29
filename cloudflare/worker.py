@@ -23,6 +23,10 @@ def db(request):
     return request.scope["env"].DB
 
 
+def web_app_url(env):
+    return str(getattr(env, "WEB_APP_URL", "https://number-rush-staging.babytaape.workers.dev")).rstrip("/")
+
+
 async def current_user(request):
     authorization = request.headers.get("authorization", "")
     raw = authorization.removeprefix("tma ").strip()
@@ -106,7 +110,7 @@ async def deliver_market_notifications(env):
                 "text":item["message"],
                 "reply_markup":{"inline_keyboard":[[{
                     "text":"🎮 Открыть NUMBER RUSH",
-                    "web_app":{"url":"https://number-rush-5jne.onrender.com"}
+                    "web_app":{"url":web_app_url(env)}
                 }]]}
             })
         except Exception as exc:
@@ -1601,7 +1605,7 @@ async def telegram_webhook(request: Request):
         "text":"Добро пожаловать в NUMBER RUSH! Нажми кнопку ниже, чтобы открыть игру.",
         "reply_markup":{"inline_keyboard":[[{
             "text":"🎮 Играть в NUMBER RUSH",
-            "web_app":{"url":"https://number-rush-5jne.onrender.com"}
+            "web_app":{"url":web_app_url(env)}
         }]]}
     })
     return {"ok":True}

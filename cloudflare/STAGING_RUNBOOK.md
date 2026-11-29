@@ -106,6 +106,20 @@ Use Telegram's setWebhook method with the same TELEGRAM_WEBHOOK_SECRET
 configured on the Worker as secret_token. Verify getWebhookInfo afterwards.
 Do not perform this step while the Render bot is polling.
 
+## Latest staging hardening
+
+- Auction settlement uses a unique per-listing claim token so overlapping scheduled
+  runs cannot replay seller payouts, bid refunds, XP, or notifications.
+- Spin consumption, reward counters, plate creation, and task progress are committed
+  in one D1 batch; collection capacity is rechecked in the consuming statement.
+- Quick-sell deletion, credit, transaction history, and task progress are atomic.
+- Failed Telegram Stars payment processing returns a retryable HTTP 500; charge IDs
+  keep webhook retries idempotent.
+- CI runs an authenticated local API smoke test using synthetic Telegram initData
+  and a dummy bot token. It covers profile, read APIs, spin, collection, listing,
+  cancellation, quick-sell, cooldown, and webhook-secret rejection. It does not
+  contact Telegram or use production credentials.
+
 ## Acceptance checklist before production cutover
 
 - [ ] D1 remote migrations applied and schema verified, including the unique per-listing auction settlement claim (`0003_auction_settlement_claims.sql`).

@@ -1,5 +1,6 @@
 name: Deploy Number Rush staging
 # Staging-only workflow; production Render and Telegram webhook are never changed here.
+# Temporary menu switch is guarded by the [set-staging-menu] commit marker.
 
 on:
   push:

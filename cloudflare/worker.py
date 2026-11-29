@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from workers import asgi, handler
 from js import fetch, Object
 from pyodide.ffi import to_js
-from plate_knowledge import analyze_standard_plate
+from plate_knowledge import analyze_standard_plate, market_plate_tags
 from telegram_auth import validate_telegram_init_data
 
 app = FastAPI(title="NUMBER RUSH API", docs_url=None, redoc_url=None)
@@ -200,8 +200,8 @@ async def collection(request: Request):
     for row in rows.results:
         item = dict(row)
         item["rarity_ru"] = RARITY_RU.get(item["rarity"], item["rarity"])
-        item["tags"] = []
-        item["analysis"] = None
+        item["tags"] = market_plate_tags(item["number"])
+        item["analysis"] = analyze_standard_plate(item["number"], item["rarity"])
         item["market_value"] = int(plate_value(item["number"], item["rarity"]))
         item["quick_sell_price"] = max(5, int(item["market_value"] * 0.70))
         result.append(item)
@@ -347,8 +347,8 @@ async def market(request: Request):
         item["is_mine"] = item["seller_id"] == user["user_id"]
         item["rarity_ru"] = RARITY_RU.get(item["rarity"], item["rarity"])
         item["market_value"] = int(plate_value(item["number"], item["rarity"]))
-        item["tags"] = []
-        item["analysis"] = None
+        item["tags"] = market_plate_tags(item["number"])
+        item["analysis"] = analyze_standard_plate(item["number"], item["rarity"])
         is_auction = item["listing_type"] == "auction"
         bids = await db(request).prepare("""SELECT * FROM auction_bids
             WHERE listing_id=? AND is_active=1 ORDER BY max_bid DESC,created_at ASC,id ASC""").bind(item["id"]).all() if is_auction else None

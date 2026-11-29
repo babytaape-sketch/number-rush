@@ -262,3 +262,40 @@ def analyze_standard_plate(number, game_rarity=None):
             "Примеры и исследовательские метки не подтверждают фактическую выдачу именно этого полного номера.",
         ],
     }
+
+
+def market_plate_tags(number):
+    """Build research-backed feature labels for collection and marketplace cards."""
+    profile = analyze_standard_plate(number)
+    if not profile.get("supported"):
+        return []
+
+    tags = []
+    tags.extend(profile.get("digit_patterns", []))
+    tags.extend(profile.get("letter_patterns", []))
+
+    lexical = profile.get("lexical") or {}
+    if lexical.get("reading") and lexical.get("confidence") in {"high", "medium"}:
+        reading = lexical["reading"].strip()
+        meaning = lexical.get("meaning", "").strip()
+        label = f"Буквенное сочетание: «{reading}»"
+        if meaning:
+            label += f" — {meaning}"
+        tags.append(label)
+
+    if profile.get("historical_associations"):
+        tags.append("Есть историческая ассоциация серии (не текущий статус ведомства)")
+
+    region_code = str(profile.get("region_code") or "")
+    digits = str(profile.get("digits") or "")
+    if profile.get("region"):
+        tags.append(f"Регион: {profile['region']} (код {region_code})")
+    if region_code and digits == region_code:
+        tags.append("Цифры полностью совпадают с кодом региона")
+    elif len(region_code) == 2 and digits == region_code.zfill(3):
+        tags.append("Цифры совпадают с кодом региона с ведущим нулём")
+
+    if profile.get("letters") == "МУР":
+        tags.append("МУР — Московский уголовный розыск")
+
+    return list(dict.fromkeys(tags))

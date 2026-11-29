@@ -75,7 +75,7 @@ jobs:
           for attempt in $(seq 1 30); do
             if curl --silent --show-error --fail "$base/health" > /tmp/number-rush-production-health.json; then
               cat /tmp/number-rush-production-health.json
-              python -c 'import json; d=json.load(open("/tmp/number-rush-production-health.json")); assert d.get("ready") is True and d.get("database") == "connected", d'
+              python -c 'import json; d=json.load(open("/tmp/number-rush-production-health.json")); assert d.get("ready") is True and d.get("database") == "connected" and d.get("production") is True, d'
               curl --silent --show-error --fail "$base/" | grep -q "<title>NUMBER RUSH</title>"
               curl --silent --show-error --fail "$base/app.js" -o /tmp/number-rush-production-app.js
               test -s /tmp/number-rush-production-app.js

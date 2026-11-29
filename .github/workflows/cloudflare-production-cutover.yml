@@ -1,6 +1,7 @@
 name: Cut over Number Rush Telegram bot to Cloudflare production
 
 # Run only after the Render production logs confirm "Telegram bot is disabled".
+# The current production deployment has passed this precondition.
 # This switches Telegram updates and the global Mini App menu button to Cloudflare.
 on:
   push:

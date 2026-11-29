@@ -1223,6 +1223,34 @@ with db() as con:
         con.execute("INSERT INTO app_migrations (migration_id, applied_at) VALUES (?, ?)", (migration_id, int(time.time())))
 
 
+# Reclassify existing plates after making selected word series Rare with plain digits.
+with db() as con:
+    migration_id = "rare_word_series_with_plain_digits_2026_11"
+    if not con.execute("SELECT 1 FROM app_migrations WHERE migration_id=?", (migration_id,)).fetchone():
+        rows = con.execute("SELECT id, number FROM plates").fetchall()
+        for row in rows:
+            parts = str(row["number"] or "").strip().split()
+            if len(parts) != 2 or len(parts[0]) != 6:
+                continue
+            body, region_code = parts
+            letters, digits = body[0] + body[4:6], body[1:4]
+            con.execute(
+                "UPDATE plates SET rarity=? WHERE id=?",
+                (classify_plate(letters, digits, region_code), row["id"])
+            )
+        con.execute("""
+            UPDATE users SET rare_plates=(
+                SELECT COUNT(*) FROM plates
+                WHERE plates.owner_id=users.user_id
+                AND plates.rarity IN ('Rare','Epic','Legendary')
+            )
+        """)
+        con.execute(
+            "INSERT INTO app_migrations (migration_id, applied_at) VALUES (?, ?)",
+            (migration_id, int(time.time()))
+        )
+
+
 # OVE 77 is not a special Legendary series; recalculate existing plates.
 with db() as con:
     migration_id = "remove_ove_77_legendary_series_2026_11"

@@ -473,7 +473,7 @@ let rescueFundEligible = false;
 function renderRescueFund(me) {
     const root = $("rescue-fund");
     if (!root) return;
-    rescueFundEligible = Number(me.coins || 0) < 1 && Number(me.collection_count || 0) === 0;
+    rescueFundEligible = Number(me.coins || 0) < 1000 && Number(me.collection_count || 0) === 0;
     rescueFundSeconds = Number(me.rescue_fund_seconds || 0);
     root.hidden = !rescueFundEligible;
     updateRescueFundButton();
@@ -508,12 +508,12 @@ function updateSpinAvailability() {
     const button = $("spin");
     if (!button) return;
     const legendaryReady = legendarySpinsPending > 0;
-    const insufficient = currentCoins < 1;
+    const insufficient = currentCoins < 1000;
     button.classList.toggle("is-legendary-ready", legendaryReady);
     button.disabled = spinInProgress || (!legendaryReady && insufficient);
     button.innerHTML = legendaryReady
         ? '<span class="legendary-spin-spark">✦</span><span class="legendary-spin-copy"><b>ЛЕГЕНДАРНЫЙ СПИН</b><small>НАЖМИ, ЧТОБЫ ЗАПУСТИТЬ</small></span><span class="legendary-spin-arrow">↗</span>'
-        : insufficient ? "1 СПИН — 1₽" : 'ГЕНЕРИРОВАТЬ <span>↗</span>';
+        : insufficient ? "1 СПИН — 1 000₽" : 'ГЕНЕРИРОВАТЬ <span>↗</span>';
 }
 
 function updateFreeSpinTimer() {

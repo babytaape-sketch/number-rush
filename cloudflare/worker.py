@@ -1229,14 +1229,14 @@ async def spin(request: Request, free: bool = False, bonus: bool = False, legend
             WHERE user_id=? AND spins>0
               AND (SELECT COUNT(*) FROM plates WHERE owner_id=?)
                   + MAX(0,COALESCE(legendary_spins_pending,0)) < COALESCE(inventory_slots,10)""").bind(uid, uid)
-    elif int(row.get("coins") or 0) >= 1:
-        consume = database.prepare("""UPDATE users SET coins=coins-1
-            WHERE user_id=? AND coins>=1
+    elif int(row.get("coins") or 0) >= 1000:
+        consume = database.prepare("""UPDATE users SET coins=coins-1000
+            WHERE user_id=? AND coins>=1000
               AND (SELECT COUNT(*) FROM plates WHERE owner_id=?)
                   + MAX(0,COALESCE(legendary_spins_pending,0)) < COALESCE(inventory_slots,10)""").bind(uid, uid)
         used_paid = True
     else:
-        raise HTTPException(400, "1 спин — 1₽")
+        raise HTTPException(400, "1 спин — 1 000₽")
 
     # Generate before spending so a generation error cannot consume a spin.
     selected_region = row.get("next_region_code")

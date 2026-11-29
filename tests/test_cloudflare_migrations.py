@@ -27,12 +27,17 @@ class CloudflareMigrationTests(unittest.TestCase):
                 row[1] for row in connection.execute("PRAGMA table_info(market_notifications)")
             }
             self.assertIn("claimed_at", columns)
+            support_columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(support_messages)")
+            }
+            self.assertTrue({"admin_message_id", "user_chat_id", "user_id", "created_at"} <= support_columns)
             indexes = {
                 row[0] for row in connection.execute(
                     "SELECT name FROM sqlite_master WHERE type='index'"
                 )
             }
             self.assertIn("idx_market_notifications_claim", indexes)
+            self.assertIn("idx_support_messages_user", indexes)
         finally:
             connection.close()
 

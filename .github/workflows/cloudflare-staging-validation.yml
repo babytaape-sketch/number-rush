@@ -4,9 +4,13 @@ on:
   push:
     branches: [cloudflare-integration]
   pull_request:
-    branches: [cloudflare-migration]
+    branches: [main, cloudflare-migration]
     paths:
+      - "app/**"
       - "cloudflare/**"
+      - "web/**"
+      - "scripts/**"
+      - "requirements.txt"
       - "wrangler.jsonc"
       - "pyproject.toml"
       - "tests/**"

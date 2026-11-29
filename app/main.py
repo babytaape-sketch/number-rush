@@ -1139,6 +1139,10 @@ def classify_plate(letters, digits, region_code):
         return "Common"
 
     special = is_special_series(letters, region_code)
+    # 000 is deliberately excluded from the collectible rarity ladder.
+    if digits == "000":
+        return "Common"
+
     triple_digits = len(set(digits)) == 1
     triple_letters = len(set(letters)) == 1
     mirror_digits = digits[0] == digits[2]
@@ -1561,8 +1565,7 @@ def generate_plate_details(forced_rarity=None, forced_region_code=None):
         epic_patterns = [
             "111", "222", "333", "444",
             "555", "666", "888", "999",
-            "007", "100", "200", "300",
-            "500", "700", "800", "900"
+            "007", "100", "700", "800", "900"
         ]
         # Triple repeats stand out more, so favor them without changing Epic odds.
         digits = random.choices(

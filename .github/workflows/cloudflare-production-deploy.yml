@@ -67,7 +67,12 @@ jobs:
           printf '%s' "$webhook_secret" | wrangler secret put TELEGRAM_WEBHOOK_SECRET
           unset webapp_secret webhook_secret
       - name: Deploy production Worker
-        run: uv run pywrangler deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          mv requirements.txt /tmp/number-rush-render-requirements.txt
+          trap 'mv /tmp/number-rush-render-requirements.txt requirements.txt' EXIT
+          uv run pywrangler deploy
       - name: Verify production health, frontend and auth guard
         shell: bash
         run: |

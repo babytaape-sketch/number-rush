@@ -8,7 +8,8 @@ scheduled.
 
 - Wrangler authenticated to the intended Cloudflare account (npx wrangler login).
 - Access to the number-rush-staging Worker and number-rush-db D1 database.
-- Telegram bot token and webhook secret stored securely; never commit either.
+- The existing production Telegram bot token may be supplied as the GitHub Actions secret `TELEGRAM_BOT_TOKEN` for staging Mini App signature checks. A separate test bot is not required. Never commit or paste the token into chat.
+- A staging webhook secret is required only for webhook tests; no webhook is set by the staging deploy workflow.
 - Confirm the current Render bot process is not polling before changing the
   Telegram webhook. Telegram long polling and webhooks must not be active at
   the same time for one bot.
@@ -34,13 +35,14 @@ secrets under Settings → Secrets and variables → Actions:
 - `CLOUDFLARE_API_TOKEN` — token with permission to edit Workers Scripts and D1.
 - `CLOUDFLARE_ACCOUNT_ID` — Cloudflare account ID for the staging project.
 
-After adding these secrets, request a staging deployment. The deploy workflow runs
+Optionally add `TELEGRAM_BOT_TOKEN` — the existing `@Number_Rush_Bot` token. The deploy workflow stores it only as the staging Worker secret `BOT_TOKEN`, then runs a remote authenticated smoke test with synthetic initData signed using that token. This verifies the HMAC configuration without changing the production bot webhook or sending real Telegram updates. The smoke test creates one synthetic user in staging D1 and only reads the remaining API endpoints.
+
+After adding the Cloudflare secrets (and optionally `TELEGRAM_BOT_TOKEN`), request a staging deployment. The deploy workflow runs
 only for an explicit `[deploy-staging]` commit on `cloudflare-integration`
 (or via workflow_dispatch when available). This prevents ordinary code pushes
 from automatically deploying. The workflow
 applies migrations only to the D1 database configured in wrangler.jsonc and
-deploys only the Worker named `number-rush-staging`. It does not configure a
-Telegram bot token or change the production bot webhook.
+deploys only the Worker named `number-rush-staging`. It never calls Telegram `setWebhook`, never stops Render polling, and never changes the production bot webhook. Without `TELEGRAM_BOT_TOKEN`, deployment still succeeds but the authenticated remote smoke test is skipped.
 
 ## Remote staging deployment
 
@@ -125,7 +127,7 @@ Do not perform this step while the Render bot is polling.
 - [ ] D1 remote migrations applied and schema verified, including the unique per-listing auction settlement claim (`0003_auction_settlement_claims.sql`).
 - [ ] Existing users, balances, plates, listings and transaction history
       reconciled against the production database with a safe migration plan.
-- [ ] Telegram authentication tested with real Telegram WebApp initData.
+- [ ] Staging Telegram initData HMAC verified with the existing bot token; separately confirm an actual Telegram Mini App launch before cutover.
 - [ ] Spin, shop, Stars invoice, pre-checkout, successful payment and refund
       behavior tested end-to-end.
 - [ ] Fixed listings, bids, auto-bids, refunds and scheduled auction settlement

@@ -1197,7 +1197,9 @@ def classify_plate(letters, digits, region_code):
         base = "Uncommon"
 
     # Other codes assigned to the same region family raise rarity by one tier.
-    if region_digit_match_kind(digits, region_code) and _rarity_rank(base) < _rarity_rank("Epic"):
+    if (digits != region_code.zfill(3)
+            and region_digit_match_kind(digits, region_code)
+            and _rarity_rank(base) < _rarity_rank("Epic")):
         base = _rarity_from_rank(_rarity_rank(base) + 1)
 
     return base

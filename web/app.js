@@ -890,7 +890,7 @@ async function quickSellPlate(plateId) {
         // чтобы не показывать выпавший номер раньше завершения анимации.
         collectionCache = collectionCache.filter(plate => Number(plate.id) !== Number(plateId));
         renderCollection();
-        await refresh();
+        await refresh({ afterSpin: true });
     } catch (e) {
         alert(e.message);
     }
@@ -1199,7 +1199,9 @@ async function claimDailyStreakReward(card) {
     triggerTapHaptic(card);
     try {
         await api("/api/daily-streak/claim", { method: "POST" });
-        await refresh();
+        await refresh({ afterSpin: true });
+        const streak = await api("/api/daily-streak");
+        renderDailyStreak(streak);
     } catch (error) {
         alert(error.message);
         card.dataset.claiming = "false";
@@ -1272,7 +1274,7 @@ async function claimDailyTask(taskKey, button) {
     try {
         await api(`/api/daily-tasks/${encodeURIComponent(taskKey)}/claim`, { method: "POST" });
         finishRewardClaim(button);
-        refresh().catch(() => {});
+        refresh({ afterSpin: true }).catch(() => {});
     } catch (e) {
         alert(e.message);
         if (button.isConnected) {

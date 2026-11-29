@@ -1794,9 +1794,14 @@ async function refresh({ afterSpin = false } = {}) {
     renderAchievements(achievements);
 
     if (!afterSpin) {
-        marketCache = latestMarket.items || [];
-        marketNextCursor = latestMarket.next_cursor || null;
-        marketHasMore = Boolean(latestMarket.has_more);
+        // Cloudflare returns the paginated envelope; the Render reserve API
+        // still returns a legacy array, which remains fully supported.
+        const marketPage = Array.isArray(latestMarket)
+            ? { items: latestMarket, next_cursor: null, has_more: false }
+            : latestMarket;
+        marketCache = marketPage.items || [];
+        marketNextCursor = marketPage.next_cursor || null;
+        marketHasMore = Boolean(marketPage.has_more);
         renderMarket();
         renderLeaderboard(leaderboard);
         renderDailyStreak(dailyStreak);

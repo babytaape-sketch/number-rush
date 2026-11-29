@@ -88,3 +88,64 @@ jobs:
           done
           echo "Staging Worker did not become healthy"
           exit 1
+
+  set-staging-menu-button:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[set-staging-menu]')
+    runs-on: ubuntu-latest
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+    steps:
+      - name: Validate bot token secret
+        run: |
+          set -euo pipefail
+          test -n "$TELEGRAM_BOT_TOKEN" || { echo "Missing TELEGRAM_BOT_TOKEN secret"; exit 1; }
+      - name: Save current menu button configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getChatMenuButton" \
+            > /tmp/previous-menu-button.json
+          python - <<'PY'
+          import json
+          d=json.load(open("/tmp/previous-menu-button.json"))
+          assert d.get("ok") is True, d
+          print("Previous menu button configuration captured.")
+          print(json.dumps(d.get("result", {}), ensure_ascii=False))
+          PY
+      - name: Store previous configuration for safe restoration
+        uses: actions/upload-artifact@v4
+        with:
+          name: number-rush-previous-menu-button
+          path: /tmp/previous-menu-button.json
+          retention-days: 14
+      - name: Point the existing bot menu button to staging
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail \
+            --request POST \
+            --data-urlencode 'menu_button={"type":"web_app","text":"Играть","web_app":{"url":"https://number-rush-staging.babytaape.workers.dev"}}' \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setChatMenuButton" \
+            > /tmp/set-menu-button.json
+          python - <<'PY'
+          import json
+          d=json.load(open("/tmp/set-menu-button.json"))
+          assert d.get("ok") is True, d
+          print("Telegram accepted the temporary staging menu button.")
+          PY
+      - name: Verify the menu button URL
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getChatMenuButton" \
+            > /tmp/verified-menu-button.json
+          python - <<'PY'
+          import json
+          d=json.load(open("/tmp/verified-menu-button.json"))
+          button=d.get("result", {}).get("menu_button", {})
+          url=button.get("web_app", {}).get("url")
+          assert d.get("ok") is True and url == "https://number-rush-staging.babytaape.workers.dev", d
+          print("Verified: @Number_Rush_Bot menu button opens Cloudflare staging.")
+          PY

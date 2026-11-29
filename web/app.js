@@ -969,7 +969,7 @@ $("collection-bulk-sell")?.addEventListener("click", async () => {
         }
     }
     renderCollection();
-    await refresh();
+    if (sold > 0) await refresh({ afterSpin: true });
     if (failed.length) alert(`Продано: ${sold}. Не удалось продать: ${failed.join("; ")}`);
 });
 
@@ -1352,7 +1352,7 @@ async function claimAchievement(key, button) {
     try {
         await api(`/api/achievements/${encodeURIComponent(key)}/claim`, { method: "POST" });
         finishRewardClaim(button);
-        refresh().catch(() => {});
+        refresh({ afterSpin: true }).catch(() => {});
     } catch (e) {
         alert(e.message);
         if (button.isConnected) {

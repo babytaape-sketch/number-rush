@@ -33,7 +33,7 @@ MAX_COLLECTION_SLOTS = 40
 INVENTORY_SLOT_PACK_SIZE = 5
 INVENTORY_SLOT_PACK_PRICE = 300000
 REGION_CHOICE_PRICE = 10000
-DEV_MODE = os.getenv("DEV_MODE", "true").lower() == "true"
+DEV_MODE = os.getenv("DEV_MODE", "false").lower() == "true"
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 
 app = FastAPI(title="NUMBER RUSH API")

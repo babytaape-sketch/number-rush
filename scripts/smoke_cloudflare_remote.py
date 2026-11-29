@@ -13,7 +13,7 @@ import json
 import os
 import time
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 from urllib.request import Request, urlopen
 
 BASE = os.environ.get("BASE_URL", "https://number-rush-staging.babytaape.workers.dev").rstrip("/")
@@ -60,7 +60,10 @@ def call(path: str, init_data: str | None = None, expected: int = 200):
 def main():
     init_data = make_init_data()
     call("/api/me", expected=401)
-    tampered = init_data.replace("Staging", "Forged")
+    tampered_values = dict(parse_qsl(init_data, keep_blank_values=True))
+    old_hash = tampered_values["hash"]
+    tampered_values["hash"] = ("0" if old_hash[0] != "0" else "1") + old_hash[1:]
+    tampered = urlencode(tampered_values)
     call("/api/me", init_data=tampered, expected=401)
 
     profile = call("/api/me", init_data=init_data)

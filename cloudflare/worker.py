@@ -739,7 +739,7 @@ async def leaderboard(request: Request):
     rankings, total_players = build_rankings(ranked_rows.results, user["user_id"], level_info)
     plate_rows = await database.prepare("""SELECT p.owner_id, p.number, p.rarity, u.username, u.photo_url
         FROM plates p JOIN users u ON u.user_id=p.owner_id ORDER BY p.id ASC""").all()
-    best_plate = build_best_plate_ranking(plate_rows.results, user["user_id"], plate_value, RARITY_NAMES)
+    best_plate = build_best_plate_ranking(plate_rows.results, user["user_id"], leaderboard_plate_value, RARITY_NAMES)
     return {**rankings, "best_plate": best_plate, "total_players": total_players}
 
 
@@ -1211,6 +1211,64 @@ def plate_value(number, rarity):
     if len(region)==3: value *= 1.12
     if region in {"77","97","99","177","197","199","777","799"}: value *= 1.2
     value *= 1 + min(len(get_plate_tags(letters,digits,region)),5)*0.056
+    return max(100,int(round(value/50)*50))
+
+
+def legacy_plate_tags(letters, digits, region_code=None):
+    """Match Render's legacy valuation tags without changing market pricing."""
+    tags = []
+    if len(set(digits)) == 1:
+        tags.append("Три одинаковые цифры")
+    elif digits[0] == digits[2]:
+        tags.append("Зеркальные цифры")
+    if digits in LADDER_DIGITS:
+        tags.append("Цифровая лесенка")
+    if digits in SPECIAL_DIGITS:
+        tags.append("Особая комбинация")
+    is_round_hundred = digits.endswith("00")
+    if digits.startswith("00") or is_round_hundred:
+        tags.append("Круглые сотни" if is_round_hundred else "Круглые цифры")
+    if (digits[0] == digits[1] or digits[1] == digits[2]) and not is_round_hundred:
+        if len(set(digits)) != 1:
+            tags.append("Парные цифры")
+    if region_code and is_special_series(letters, region_code):
+        tags.append("Специальная серия")
+    elif letters in SPECIAL_SERIES:
+        tags.append("Известная серия")
+    elif letters in GOLD_SERIES:
+        tags.append("Тройные буквы")
+    if letters in WORD_SERIES:
+        tags.append("Словесная серия")
+    if (letters[0] == letters[1] or letters[1] == letters[2]) and letters not in GOLD_SERIES:
+        tags.append("Повтор букв")
+    return tags
+
+
+def leaderboard_plate_value(number, rarity):
+    """Mirror Render's calculate_plate_value; isolated from market/economy pricing."""
+    base = {"Common":504,"Uncommon":1008,"Rare":2016,"Epic":4200,"Legendary":11200,"Mythic":11200}
+    parts = str(number).strip().split()
+    if len(parts) != 2 or len(parts[0]) != 6:
+        return base.get(rarity,90)
+    body, region = parts
+    letters, digits = body[0]+body[4:6], body[1:4]
+    value = float(base.get(rarity,90))
+    if len(set(digits)) == 1: value *= 1.5646
+    elif digits in SPECIAL_DIGITS: value *= 2.2
+    elif digits in LADDER_DIGITS: value *= 1.423
+    elif digits[0] == digits[2]: value *= 1.39
+    elif digits[0] == digits[1] or digits[1] == digits[2]: value *= 1.18
+    if digits in {"007","100","777","888","999"}: value *= 1.145
+    if letters in SPECIAL_SERIES and region in SPECIAL_SERIES[letters]: value *= 1.98
+    elif letters in GOLD_SERIES: value *= 1.8
+    elif letters in WORD_SERIES: value *= 1.32
+    elif len(set(letters)) == 1: value *= 1.6
+    elif letters[0] == letters[1] or letters[1] == letters[2]: value *= 1.2
+    region_name = next((name for name,codes in REGIONS.items() if region in codes), "")
+    value *= 1 + min(REGION_WEIGHTS.get(region_name,1),12)*0.025
+    if len(region)==3: value *= 1.12
+    if region in {"77","97","99","177","197","199","777","799"}: value *= 1.2
+    value *= 1 + min(len(legacy_plate_tags(letters,digits,region)),5)*0.056
     return max(100,int(round(value/50)*50))
 
 

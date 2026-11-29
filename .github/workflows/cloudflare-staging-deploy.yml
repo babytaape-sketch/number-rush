@@ -45,16 +45,25 @@ jobs:
         run: uv run pywrangler d1 migrations apply number-rush-db --remote
       - name: Deploy staging Worker
         run: uv run pywrangler deploy
-      - name: Verify staging health and frontend
+      - name: Verify staging health, frontend assets, and API auth guard
         shell: bash
         run: |
           set -euo pipefail
+          base="https://number-rush-staging.babytaape.workers.dev"
           for attempt in $(seq 1 30); do
-            if curl --silent --show-error --fail https://number-rush-staging.babytaape.workers.dev/health > /tmp/number-rush-health.json; then
+            if curl --silent --show-error --fail "$base/health" > /tmp/number-rush-health.json; then
               cat /tmp/number-rush-health.json
               python -c 'import json; d=json.load(open("/tmp/number-rush-health.json")); assert d.get("ready") is True, d'
-              curl --silent --show-error --fail https://number-rush-staging.babytaape.workers.dev/ > /tmp/number-rush-index.html
+              curl --silent --show-error --fail "$base/" > /tmp/number-rush-index.html
               grep -q "<title>NUMBER RUSH</title>" /tmp/number-rush-index.html
+              curl --silent --show-error --fail "$base/app.js" > /tmp/number-rush-app.js
+              curl --silent --show-error --fail "$base/style.css" > /tmp/number-rush-style.css
+              test -s /tmp/number-rush-app.js
+              test -s /tmp/number-rush-style.css
+              api_status="$(curl --silent --output /tmp/number-rush-api.json --write-out '%{http_code}' "$base/api/me")"
+              test "$api_status" = "401"
+              echo "Frontend HTML, JS, CSS and unauthenticated API guard passed."
+              cat /tmp/number-rush-api.json
               exit 0
             fi
             sleep 2

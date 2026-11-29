@@ -6,6 +6,8 @@ on:
     paths:
       - ".github/workflows/production-load-test.yml"
       - "scripts/readonly_load_test.mjs"
+  schedule:
+    - cron: "15 4 * * 1"
   workflow_dispatch:
 
 permissions:

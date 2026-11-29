@@ -1631,6 +1631,10 @@ $("shop")?.addEventListener("click", event => {
 
 
 document.addEventListener("click", event => {
+    if (event.target.closest("[data-close-region-result]") || event.target.classList.contains("region-result-overlay")) {
+        $("shop-region-choice")?.querySelector(".region-result-overlay")?.remove();
+        return;
+    }
     const openButton = event.target.closest("[data-open-region-picker]");
     if (openButton) {
         if (regionPickerPendingCode) {
@@ -1651,7 +1655,7 @@ document.addEventListener("click", event => {
                     <div id="shop-region-no-results" class="region-picker-empty" hidden>Ничего не найдено</div>
                     <div class="region-picker-actions">
                         <button type="button" class="region-picker-cancel" data-close-region-picker>ОТМЕНА</button>
-                        <button type="button" class="shop-buy-button shop-region-buy" data-buy-region-choice>КУПИТЬ ЗА 10 000₽</button>
+                        <button type="button" class="shop-buy-button shop-region-buy" data-buy-region-choice>ВЫБРАТЬ</button>
                     </div>
                 </div>
             </div>`);
@@ -1703,7 +1707,7 @@ async function purchaseRegionChoice(button) {
     const regionCode = select?.value;
     if (!regionCode || button.disabled) return;
     button.disabled = true;
-    button.textContent = "ПОКУПАЕМ…";
+    button.textContent = "ВЫБИРАЕМ…";
     try {
         const result = await api("/api/region-choice/purchase", {
             method: "POST",
@@ -1716,14 +1720,17 @@ async function purchaseRegionChoice(button) {
         $("shop-region-choice")?.querySelector(".region-picker-overlay")?.remove();
         updateSpinAvailability();
         await refresh();
-        alert(`Регион ${result.region_code} закреплён! Каждый следующий спин будет с этим регионом. Нажми кнопку региона ещё раз, чтобы отключить.`);
+        const root = $("shop-region-choice");
+        if (root) root.insertAdjacentHTML("beforeend",
+            '<div class="region-picker-overlay region-result-overlay"><div class="region-picker-modal region-result-modal" role="dialog" aria-modal="true"><div class="region-result-mark">✓</div><h3 class="region-picker-heading">РЕГИОН ВЫБРАН</h3><p class="region-result-message">Регион <b>' + escapeHtml(result.region_code) + '</b> закреплён. Каждый следующий спин будет с этим регионом.</p><button type="button" class="shop-buy-button region-result-ok" data-close-region-result>ПОНЯТНО</button></div></div>');
     } catch (error) {
-        alert(error.message);
+        const root = $("shop-region-choice");
+        if (root) root.insertAdjacentHTML("beforeend",
+            '<div class="region-picker-overlay region-result-overlay"><div class="region-picker-modal region-result-modal" role="dialog" aria-modal="true"><h3 class="region-picker-heading">НЕ УДАЛОСЬ ВЫБРАТЬ РЕГИОН</h3><p class="region-result-message">' + escapeHtml(error.message) + '</p><button type="button" class="shop-buy-button region-result-ok" data-close-region-result>ПОНЯТНО</button></div></div>');
         button.disabled = false;
-        button.textContent = "КУПИТЬ ЗА 10 000₽";
+        button.textContent = "ВЫБРАТЬ";
     }
 }
-
 async function buyStarPackage(packageId, button) {
     if (!tg || typeof tg.openInvoice !== "function") {
         alert("Покупка Stars доступна только внутри Telegram.");

@@ -1,4 +1,5 @@
 name: Deploy Number Rush staging
+# Staging-only workflow; production Render and Telegram webhook are never changed here.
 
 on:
   push:

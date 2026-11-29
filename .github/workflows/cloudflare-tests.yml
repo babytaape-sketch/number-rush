@@ -6,6 +6,8 @@ on:
     paths:
       - "cloudflare/**"
       - "tests/test_cloudflare_*.py"
+      - "tests/test_sqlite_d1_export.py"
+      - "scripts/export_sqlite_to_d1.py"
       - ".github/workflows/cloudflare-tests.yml"
   pull_request:
     branches: [cloudflare-integration]
@@ -26,4 +28,4 @@ jobs:
         with:
           python-version: "3.13"
       - name: Run isolated payment and auction tests
-        run: python -m unittest tests.test_cloudflare_stars_payments tests.test_cloudflare_auction_settlement
+        run: python -m unittest tests.test_cloudflare_stars_payments tests.test_cloudflare_auction_settlement tests.test_sqlite_d1_export

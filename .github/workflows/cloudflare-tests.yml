@@ -2,7 +2,7 @@ name: Number Rush Cloudflare tests
 
 on:
   push:
-    branches: [cloudflare-integration]
+    branches: [main, cloudflare-integration]
     paths:
       - "cloudflare/**"
       - "tests/test_cloudflare_*.py"

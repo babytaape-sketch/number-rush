@@ -2,7 +2,7 @@ name: Backup Number Rush production D1
 
 on:
   push:
-    branches: [cloudflare-integration]
+    branches: [main]
     paths:
       - ".github/workflows/cloudflare-production-backup.yml"
   schedule:
@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: cloudflare-integration
+          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: "22"

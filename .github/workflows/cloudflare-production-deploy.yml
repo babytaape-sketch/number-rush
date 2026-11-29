@@ -5,7 +5,7 @@ name: Deploy Number Rush production Worker
 # Telegram's webhook/menu button and NEVER stops the Render production service.
 on:
   push:
-    branches: [cloudflare-integration]
+    branches: [main]
     paths:
       - "cloudflare/**"
       - "web/**"
@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: cloudflare-integration
+          ref: main
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"

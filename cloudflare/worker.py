@@ -74,8 +74,8 @@ def level_info(xp):
     return {"level": level, "title": title, "xp": xp, "level_xp": xp-floor, "next_level_xp": ceiling-floor if level < 100 else 0, "xp_to_next": max(0, ceiling-xp) if level < 100 else 0, "progress_percent": min(100, int((xp-floor)*100/max(1, ceiling-floor))) if level < 100 else 100}
 
 
-async def telegram_api(env, method, payload):
-    token = getattr(env, "BOT_TOKEN", None)
+async def telegram_api(env, method, payload, token=None):
+    token = token or getattr(env, "BOT_TOKEN", None)
     if not token:
         return None
     options = to_js({
@@ -146,7 +146,7 @@ async def health(request: Request):
             "users", "plates", "listings", "market_transactions",
             "auction_bids", "auction_bid_history", "star_payments",
             "daily_task_progress", "market_notifications",
-            "app_migrations", "user_achievements", "auction_settlements",
+            "app_migrations", "user_achievements", "auction_settlements", "support_messages",
         }
         tables = set(result["tables"])
         missing = sorted(required - tables)
@@ -1659,6 +1659,85 @@ async def get_public_player(player_id: str, request: Request):
 @app.get("/progress")
 async def progress():
     return HTMLResponse(PROGRESS_HTML)
+
+
+@app.post("/telegram/support-webhook")
+async def telegram_support_webhook(request: Request):
+    env = request.scope["env"]
+    expected_secret = getattr(env, "SUPPORT_BOT_WEBHOOK_SECRET", None)
+    received_secret = request.headers.get("x-telegram-bot-api-secret-token", "")
+    if not expected_secret or not hmac.compare_digest(str(expected_secret), received_secret):
+        raise HTTPException(403, "Forbidden")
+    token = getattr(env, "SUPPORT_BOT_TOKEN", None)
+    admin_id = str(getattr(env, "SUPPORT_ADMIN_CHAT_ID", "") or "")
+    if not token or not admin_id:
+        raise HTTPException(503, "Support bot is not configured")
+    try:
+        update = await request.json()
+    except Exception:
+        raise HTTPException(400, "Некорректное обновление Telegram")
+    message = update.get("message")
+    if not isinstance(message, dict):
+        return {"ok": True}
+    sender = message.get("from") or {}
+    chat = message.get("chat") or {}
+    sender_id = str(sender.get("id") or "")
+    chat_id = str(chat.get("id") or "")
+    if not sender_id or not chat_id:
+        return {"ok": True}
+
+    # Admin replies to the copied user message. The D1 mapping prevents exposing
+    # the user's chat ID and also works for photos, documents and other media.
+    if sender_id == admin_id:
+        reply = message.get("reply_to_message") or {}
+        replied_message_id = reply.get("message_id")
+        if not replied_message_id:
+            return {"ok": True}
+        route_row = await env.DB.prepare(
+            "SELECT user_chat_id FROM support_messages WHERE admin_message_id=?"
+        ).bind(int(replied_message_id)).first()
+        if not route_row:
+            return {"ok": True}
+        copied = await telegram_api(env, "copyMessage", {
+            "chat_id": route_row["user_chat_id"],
+            "from_chat_id": chat_id,
+            "message_id": int(message["message_id"]),
+        }, token=token)
+        if not copied:
+            raise HTTPException(502, "Не удалось отправить ответ пользователю")
+        return {"ok": True}
+
+    if chat.get("type") != "private":
+        return {"ok": True}
+    text_value = str(message.get("text") or "")
+    if text_value.startswith("/start"):
+        await telegram_api(env, "sendMessage", {
+            "chat_id": chat_id,
+            "text": "Это служба поддержки NUMBER RUSH. Напиши сюда свой вопрос — сообщение попадёт администратору. Ответ придёт в этот чат."
+        }, token=token)
+        return {"ok": True}
+
+    username = sender.get("username") or sender.get("first_name") or "Игрок"
+    user_label = f"Обращение в поддержку NUMBER RUSH\nОт: {username}\nTelegram ID: {sender_id}"
+    notice = await telegram_api(env, "sendMessage", {
+        "chat_id": int(admin_id),
+        "text": user_label,
+    }, token=token)
+    if not notice:
+        raise HTTPException(502, "Не удалось уведомить администратора")
+    copied = await telegram_api(env, "copyMessage", {
+        "chat_id": int(admin_id),
+        "from_chat_id": int(chat_id),
+        "message_id": int(message["message_id"]),
+    }, token=token)
+    if not copied:
+        raise HTTPException(502, "Не удалось передать сообщение поддержке")
+    await env.DB.prepare("""INSERT OR REPLACE INTO support_messages
+        (admin_message_id,user_chat_id,user_id,created_at)
+        VALUES (?,?,?,?)""").bind(
+            int(copied["result"]["message_id"]), chat_id, sender_id, int(time.time())
+        ).run()
+    return {"ok": True}
 
 
 @app.post("/telegram/webhook")

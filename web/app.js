@@ -1,4 +1,6 @@
 
+// Staging rollout marker: post-spin refresh optimization.
+
 const tg = window.Telegram?.WebApp;
 
 if (tg) {

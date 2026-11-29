@@ -4303,3 +4303,19 @@ header { margin-bottom: 8px; }
     color: #ffe0a0;
     background: linear-gradient(180deg, #49391d, #302512);
 }
+
+
+/* Branded dialogs for collection selection and bulk sale */
+.quick-sell-confirm-overlay { z-index: 10050; }
+.quick-sell-bulk-modal { max-height: min(82vh, 680px); overflow-y: auto; }
+.quick-sell-bulk-preview {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    margin: 12px auto;
+    max-width: 100%;
+}
+.quick-sell-bulk-plate { min-width: 0; }
+.quick-sell-bulk-plate .mini-plate { transform: scale(.88); transform-origin: center; margin: 0; }

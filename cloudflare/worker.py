@@ -902,7 +902,7 @@ GOLD_SERIES = [
 ]
 
 WORD_SERIES = [
-    "ВАМ", "ВАУ", "ХАМ", "УХА",
+    "ВАМ", "ВАУ", "ХАМ", "ХЕР", "ОВН", "УХА",
     "НОТ", "ВОТ", "ТАМ", "ОСА", "МУР"
 ]
 
@@ -919,6 +919,7 @@ LADDER_DIGITS = {
 }
 
 BEAUTIFUL_DIGITS = SPECIAL_DIGITS | LADDER_DIGITS
+RARE_WITH_PLAIN_DIGITS = {"ХАМ", "ХЕР", "ОВН", "ОСА"}
 
 
 def pick_region():
@@ -1010,7 +1011,10 @@ def classify_plate(letters, digits, region_code):
         return "Legendary"
 
     if digits == "000":
-        return "Common"
+        if letters in RARE_WITH_PLAIN_DIGITS and digits not in BEAUTIFUL_DIGITS:
+        return "Rare"
+
+    return "Common"
 
     # 001 is a recognizable but less powerful pattern: Rare, not Epic.
     if digits == "001":

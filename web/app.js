@@ -1620,7 +1620,7 @@ $("shop")?.addEventListener("click", event => {
 });
 
 
-$("hero")?.addEventListener("click", event => {
+document.querySelector(".hero")?.addEventListener("click", event => {
     const openButton = event.target.closest("[data-open-region-picker]");
     if (openButton) {
         const regionRoot = $("shop-region-choice");

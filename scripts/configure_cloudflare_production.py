@@ -50,11 +50,16 @@ def main() -> None:
         raise SystemExit(f"Could not parse Wrangler D1 list JSON: {exc}") from exc
 
     if not database_id:
-        created = run("wrangler", "d1", "create", DB_NAME)
-        match = re.search(r"\(id\s*=\s*([0-9a-fA-F-]{36})\)", created)
-        if not match:
-            raise SystemExit("D1 create succeeded but its database ID could not be parsed.")
-        database_id = match.group(1)
+        # Wrangler's human-readable create output differs across releases.
+        # Re-list and use the authoritative database UUID instead.
+        run("wrangler", "d1", "create", DB_NAME)
+        listing = run("wrangler", "d1", "list", "--json")
+        try:
+            database_id = find_database_id(json.loads(listing))
+        except json.JSONDecodeError as exc:
+            raise SystemExit(f"Could not parse Wrangler D1 list JSON after create: {exc}") from exc
+        if not database_id:
+            raise SystemExit("D1 create completed, but the new database was not found in the account's D1 list.")
 
     config = json.loads(CONFIG.read_text(encoding="utf-8"))
     config["name"] = "number-rush-production"

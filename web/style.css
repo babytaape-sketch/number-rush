@@ -4319,3 +4319,20 @@ header { margin-bottom: 8px; }
 }
 .quick-sell-bulk-plate { min-width: 0; }
 .quick-sell-bulk-plate .mini-plate { transform: scale(.88); transform-origin: center; margin: 0; }
+
+
+/* Bulk-sale preview: slightly smaller plate characters for a calmer layout */
+.quick-sell-bulk-plate .mini-plate-main {
+    font-size: clamp(16px, 2.25vw, 27px) !important;
+}
+.quick-sell-bulk-plate .mini-region-code {
+    font-size: clamp(17px, 2.2vw, 25px) !important;
+}
+@media (max-width: 520px) {
+    .quick-sell-bulk-plate .mini-plate-main {
+        font-size: clamp(14px, 4vw, 20px) !important;
+    }
+    .quick-sell-bulk-plate .mini-region-code {
+        font-size: clamp(12px, 3.4vw, 17px) !important;
+    }
+}

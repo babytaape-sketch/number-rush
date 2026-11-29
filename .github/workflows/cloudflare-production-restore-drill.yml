@@ -7,6 +7,8 @@ on:
       - ".github/workflows/cloudflare-production-restore-drill.yml"
       - "scripts/verify_d1_remote_restore.py"
       - "scripts/verify_d1_backup.py"
+  schedule:
+    - cron: "31 3 * * 1"
   workflow_dispatch:
 
 permissions:

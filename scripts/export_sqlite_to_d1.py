@@ -51,6 +51,7 @@ def load_target_schema(migrations_dir: Path) -> sqlite3.Connection:
     if not migrations:
         raise FileNotFoundError(f"No D1 migration files found in {migrations_dir}")
     connection = sqlite3.connect(":memory:")
+    connection.row_factory = sqlite3.Row
     try:
         for migration in migrations:
             connection.executescript(migration.read_text(encoding="utf-8"))

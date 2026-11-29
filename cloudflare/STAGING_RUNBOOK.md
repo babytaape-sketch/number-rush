@@ -108,7 +108,7 @@ Do not perform this step while the Render bot is polling.
 
 ## Acceptance checklist before production cutover
 
-- [ ] D1 remote migrations applied and schema verified.
+- [ ] D1 remote migrations applied and schema verified, including the unique per-listing auction settlement claim (`0003_auction_settlement_claims.sql`).
 - [ ] Existing users, balances, plates, listings and transaction history
       reconciled against the production database with a safe migration plan.
 - [ ] Telegram authentication tested with real Telegram WebApp initData.

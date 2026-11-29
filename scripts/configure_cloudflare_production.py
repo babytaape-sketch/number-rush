@@ -66,6 +66,8 @@ def main() -> None:
     config["name"] = "number-rush-production"
     config.setdefault("vars", {})["WEB_APP_URL"] = "https://number-rush-production.babytaape.workers.dev"
     config["vars"]["APP_ENV"] = "production"
+    # Keep the support administrator routing setting in every production deploy.
+    config["vars"]["SUPPORT_ADMIN_CHAT_ID"] = os.environ.get("SUPPORT_ADMIN_CHAT_ID", "1376027146")
     bindings = config.get("d1_databases", [])
     if len(bindings) != 1:
         raise SystemExit("Expected exactly one D1 binding in wrangler.jsonc")

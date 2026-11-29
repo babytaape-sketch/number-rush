@@ -2024,6 +2024,13 @@ async function runSpin(spinType = "paid") {
             method: "POST"
         });
 
+        // Сразу синхронизируем коллекцию после успешного спина.
+        // Следующая прокрутка не должна стартовать со старым collectionCache.
+        const collectionSync = api("/api/collection").then(latestCollection => {
+            collectionCache = latestCollection;
+            renderCollection();
+        });
+
         const coinsElement = $("coins");
         const spinsElement = $("spins");
         currentCoins = Number(result.coins ?? currentCoins);
@@ -2035,6 +2042,7 @@ async function runSpin(spinType = "paid") {
         updateSpinAvailability();
         const spinMood = chooseSpinMood();
         await animatePlate(result.plate.number, result.plate.rarity, spinMood);
+        await collectionSync;
 
         const rarityText = rarityNames[result.plate.rarity] || result.plate.rarity.toUpperCase();
         const tags = result.plate.tags || [];

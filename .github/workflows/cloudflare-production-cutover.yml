@@ -96,8 +96,10 @@ jobs:
           button=result.get("result", {})
           url=button.get("web_app", {}).get("url")
           expected="https://number-rush-production.babytaape.workers.dev"
-          assert result.get("ok") is True and url == expected, result
+          assert result.get("ok") is True and (url or "").rstrip("/") == expected.rstrip("/"), result
           print("Verified Telegram menu button opens Cloudflare production.")
           PY
 
 # Retry guarded cutover after production Worker secret refresh.
+
+# Accept Telegram's canonical trailing slash in returned Web App URL.

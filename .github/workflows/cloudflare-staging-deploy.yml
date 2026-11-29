@@ -6,6 +6,7 @@ on:
     branches: [cloudflare-integration]
     paths:
       - "cloudflare/**"
+      - "scripts/smoke_cloudflare_remote.py"
       - "web/**"
       - "wrangler.jsonc"
       - ".github/workflows/cloudflare-staging-deploy.yml"

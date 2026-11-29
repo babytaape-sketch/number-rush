@@ -1159,12 +1159,25 @@ def generate_plate_details(forced_rarity=None, forced_region_code=None):
         while digits in BEAUTIFUL_DIGITS:
             digits = random_digits()
 
+    # В 10% обычных генераций подбираем цифры из семейства выбранного региона.
+    # Региональное совпадение само влияет на редкость, поэтому фиксируем итоговую классификацию.
+    if not forced_rarity and random.random() < 0.10:
+        region_family = next(
+            (codes for name, codes in REGIONS.items() if region_code in codes),
+            [region_code]
+        )
+        matching_digits = sorted({str(code).zfill(3) for code in region_family} - {"000"})
+        if matching_digits:
+            digits = random.choice(matching_digits)
+
     # Комбинация 000 не существует: блокируем её независимо от ветки генерации.
     if digits == "000":
         return generate_plate_details(forced_rarity, forced_region_code)
 
     # Дополнительная проверка: номер должен соответствовать редкости.
     actual_rarity = classify_plate(letters, digits, region_code)
+    if not forced_rarity:
+        rarity = actual_rarity
 
     if actual_rarity != rarity:
         # Защита от случайного несоответствия.

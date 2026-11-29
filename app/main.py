@@ -1186,8 +1186,8 @@ def classify_plate(letters, digits, region_code):
     else:
         base = "Common"
 
-    # These four word series stay Rare even with ordinary digits (except 000).
-    if letters in RARE_WITH_PLAIN_DIGITS and digits not in BEAUTIFUL_DIGITS:
+    # These four word series are at least Rare (except 000); strong patterns can rank higher.
+    if letters in RARE_WITH_PLAIN_DIGITS and digits != "000":
         if _rarity_rank(base) < _rarity_rank("Rare"):
             base = "Rare"
 
@@ -1230,7 +1230,7 @@ with db() as con:
 
 # Reclassify existing plates after making selected word series Rare with plain digits.
 with db() as con:
-    migration_id = "rare_word_series_with_plain_digits_2026_11"
+    migration_id = "rare_word_series_minimum_rare_2026_11_v2"
     if not con.execute("SELECT 1 FROM app_migrations WHERE migration_id=?", (migration_id,)).fetchone():
         rows = con.execute("SELECT id, number FROM plates").fetchall()
         for row in rows:

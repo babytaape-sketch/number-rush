@@ -43,13 +43,13 @@ def call(path: str, init_data: str | None = None, expected: int = 200):
     if init_data is not None:
         config.append(f'header = "Authorization: tma {init_data}"')
     result = subprocess.run(
-        ["curl", "--silent", "--show-error", "--config", "-", "--output", "-", "--write-out", "\\n%{http_code}"],
-        input="\\n".join(config) + "\\n",
+        ["curl", "--silent", "--show-error", "--config", "-", "--output", "-", "--write-out", "\n%{http_code}"],
+        input="\n".join(config) + "\n",
         capture_output=True,
         text=True,
         check=True,
     )
-    body, status_text = result.stdout.rsplit("\\n", 1)
+    body, status_text = result.stdout.rsplit("\n", 1)
     status, raw = int(status_text), body.encode("utf-8")
     if status != expected:
         raise AssertionError(

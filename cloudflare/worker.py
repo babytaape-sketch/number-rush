@@ -7,7 +7,7 @@ import time
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from workers import asgi, handler
-from js import fetch, Object
+from js import fetch, Object, Uint8Array
 from pyodide.ffi import to_js
 from plate_knowledge import analyze_standard_plate
 from telegram_auth import validate_telegram_init_data
@@ -1471,9 +1471,23 @@ async def progress():
 @app.api_route("/{path:path}", methods=["GET", "HEAD"])
 async def frontend(path: str, request: Request):
     env = request.scope["env"]
-    asset_url = f"https://assets.local/{path or 'index.html'}"
-    upstream = await env.ASSETS.fetch(asset_url)
-    return Response(content=await upstream.bytes(), status_code=upstream.status, headers=upstream.headers)
+    asset_path = path or "index.html"
+    # The frontend references /static/*.css and /static/*.js, while the
+    # Cloudflare assets directory (./web) publishes those files at its root.
+    if asset_path.startswith("static/"):
+        asset_path = asset_path[len("static/"):]
+    upstream = await env.ASSETS.fetch(f"https://assets.local/{asset_path}")
+
+    # Convert the Fetch API response explicitly for Starlette. A JS Headers
+    # object is not a Python mapping, and Response.bytes() is not portable
+    # across Workers runtimes.
+    body = bytes(Uint8Array.new(await upstream.arrayBuffer()).to_py())
+    headers = {}
+    for name in ("content-type", "cache-control", "etag", "last-modified"):
+        value = upstream.headers.get(name)
+        if value:
+            headers[name] = value
+    return Response(content=body, status_code=upstream.status, headers=headers)
 
 
 @app.post("/telegram/webhook")

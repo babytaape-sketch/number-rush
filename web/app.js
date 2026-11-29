@@ -1701,7 +1701,7 @@ $("leaderboard-content")?.addEventListener("keydown", event => {
     if (player) { event.preventDefault(); showPublicPlayerStats(player.dataset.playerId); }
 });
 
-async function refresh() {
+async function refresh({ afterSpin = false } = {}) {
     const me = await api("/api/me");
     renderProfile(me);
 
@@ -1733,41 +1733,35 @@ async function refresh() {
     }
 
    
-    // Независимые разделы загружаем параллельно, чтобы сетевые задержки
-    // не складывались друг с другом при каждом обновлении интерфейса.
-    const [
-        latestCollection,
-        latestMarket,
-        leaderboard,
-        dailyStreak,
-        dailyTasks,
-        achievements,
-        shopPackages,
-        regionOptions
-    ] = await Promise.all([
+    // После спина обновляем только данные, которые реально изменились.
+    // Рынок, рейтинг, магазин и список регионов не нужно запрашивать заново.
+    const [latestCollection, dailyTasks, achievements] = await Promise.all([
         api("/api/collection"),
-        api("/api/market"),
-        api("/api/leaderboard"),
-        api("/api/daily-streak"),
         api("/api/daily-tasks"),
-        api("/api/achievements"),
-        api("/api/shop"),
-        api("/api/region-choice/options")
+        api("/api/achievements")
     ]);
 
-    // Во время прокрутки не показываем выпавший номер до завершения анимации.
     if (!spinInProgress) {
         collectionCache = latestCollection;
         renderCollection();
     }
-
-    marketCache = latestMarket;
-    renderMarket();
-    renderLeaderboard(leaderboard);
-    renderDailyStreak(dailyStreak);
     renderDailyTasks(dailyTasks);
     renderAchievements(achievements);
-    renderShop(shopPackages, regionOptions, me.next_region_code || null, collectionSlots);
+
+    if (!afterSpin) {
+        const [latestMarket, leaderboard, dailyStreak, shopPackages, regionOptions] = await Promise.all([
+            api("/api/market"),
+            api("/api/leaderboard"),
+            api("/api/daily-streak"),
+            api("/api/shop"),
+            api("/api/region-choice/options")
+        ]);
+        marketCache = latestMarket;
+        renderMarket();
+        renderLeaderboard(leaderboard);
+        renderDailyStreak(dailyStreak);
+        renderShop(shopPackages, regionOptions, me.next_region_code || null, collectionSlots);
+    }
 }
 
 // =========================================================
@@ -1868,7 +1862,7 @@ async function runSpin(spinType = "paid") {
         updateSpinAvailability();
         updateFreeSpinTimer();
         // Обновляем остальные разделы в фоне, не задерживая кнопку следующей прокрутки.
-        refresh().catch(() => {});
+        refresh({ afterSpin: true }).catch(() => {});
     }
 }
 

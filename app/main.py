@@ -1103,7 +1103,7 @@ def random_rare_letters():
 def region_digit_match_kind(digits, region_code):
     """Match the 3-digit body against this region's own 2/3-digit code family."""
     region_code = str(region_code or "").strip()
-    if not re.fullmatch(r"\\d{2,3}", region_code) or not re.fullmatch(r"\\d{3}", str(digits)):
+    if not re.fullmatch(r"\d{2,3}", region_code) or not re.fullmatch(r"\d{3}", str(digits)):
         return None
 
     region_name = next(
@@ -1135,7 +1135,7 @@ def classify_plate(letters, digits, region_code):
     digits = str(digits or "")
     region_code = str(region_code or "").strip()
 
-    if not re.fullmatch(r"[АВЕКМНОРСТУХ]{3}", letters) or not re.fullmatch(r"\\d{3}", digits):
+    if not re.fullmatch(r"[АВЕКМНОРСТУХ]{3}", letters) or not re.fullmatch(r"\d{3}", digits):
         return "Common"
 
     special = is_special_series(letters, region_code)

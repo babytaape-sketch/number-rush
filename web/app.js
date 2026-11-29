@@ -1559,7 +1559,7 @@ function renderShop(packages, regionOptions = [], pendingRegionCode = null, inve
     if (regionRoot) {
         regionRoot.innerHTML = `
             <button type="button" class="shop-buy-button hero-region-open" data-open-region-picker>
-                ВЫБРАТЬ РЕГИОН
+                ВЫБРАТЬ РЕГИОН · 10 000₽
             </button>`;
     }
 
@@ -1641,10 +1641,12 @@ document.addEventListener("click", event => {
                     <div id="shop-region-no-results" class="region-picker-empty" hidden>Ничего не найдено</div>
                     <div class="region-picker-actions">
                         <button type="button" class="region-picker-cancel" data-close-region-picker>ОТМЕНА</button>
-                        <button type="button" class="shop-buy-button shop-region-buy" data-buy-region-choice>ВЫБРАТЬ</button>
+                        <button type="button" class="shop-buy-button shop-region-buy" data-buy-region-choice>КУПИТЬ ЗА 10 000₽</button>
                     </div>
                 </div>
             </div>`);
+        const confirmButton = regionRoot.querySelector("[data-buy-region-choice]");
+        confirmButton?.addEventListener("click", () => purchaseRegionChoice(confirmButton));
         regionRoot.querySelector("#shop-region-search")?.focus();
         return;
     }
@@ -1652,8 +1654,6 @@ document.addEventListener("click", event => {
         $("shop-region-choice")?.querySelector(".region-picker-overlay")?.remove();
         return;
     }
-    const regionButton = event.target.closest("[data-buy-region-choice]");
-    if (regionButton) purchaseRegionChoice(regionButton);
 });
 
 async function purchaseInventorySlots(button) {

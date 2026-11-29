@@ -1640,7 +1640,11 @@ async def telegram_webhook(request: Request):
                         if granted else "Этот платёж уже был обработан.")
             await telegram_api(env,"sendMessage",{"chat_id":message["chat"]["id"],"text":success_text})
         except Exception as exc:
+            # Do not acknowledge a charged payment when D1 processing failed.
+            # Telegram retries non-2xx webhook deliveries; the charge-id primary
+            # key makes the retry safe and prevents duplicate credit.
             print(f"Stars payment processing error: {exc}")
+            raise HTTPException(500, "Не удалось обработать оплату. Telegram повторит доставку.") from exc
         return {"ok":True}
 
     sender = message.get("from") or {}

@@ -1063,7 +1063,7 @@ def random_letters(ordinary=False):
 
 def random_pretty_letters():
     # Чаще выдаём запоминающиеся буквенные сочетания, не меняя редкость номера.
-    if random.random() < 0.35:
+    if random.random() < 0.30:
         return random.choice([series for series in WORD_SERIES if series != "МУР"])
     return random_letters(ordinary=True)
 

@@ -4247,3 +4247,59 @@ header { margin-bottom: 8px; }
 .collection-item.is-selected{border-color:#e5b84f!important;box-shadow:0 0 0 2px rgba(229,184,79,.24),0 0 16px rgba(229,184,79,.12)}
 
 @media(max-width:380px){#collection .collection-toolbar{justify-content:flex-start;gap:5px}.collection-selection-controls{gap:4px}.collection-selection-controls .collection-filter-toggle{padding:7px 7px;font-size:9px}}
+
+
+/* Branded quick-sale confirmation */
+.quick-sell-confirm-modal {
+    width: min(100%, 380px);
+    text-align: center;
+}
+.quick-sell-confirm-modal h3 {
+    margin: 0 34px 18px;
+    color: #ffe0a0;
+    font-size: 18px;
+    letter-spacing: 1px;
+}
+.quick-sell-confirm-icon {
+    margin: 2px 0 10px;
+    font-size: 34px;
+}
+.quick-sell-confirm-modal .mini-plate {
+    margin: 0 auto 16px;
+}
+.quick-sell-confirm-text {
+    margin: 0 auto 8px;
+    max-width: 290px;
+    color: #b8c7dc;
+    font-size: 13px;
+    line-height: 1.5;
+}
+.quick-sell-confirm-price {
+    margin: 0 0 20px;
+    color: #ffe0a0;
+    font-size: 23px;
+    font-weight: 900;
+}
+.quick-sell-confirm-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+.quick-sell-confirm-actions button {
+    min-height: 46px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 900;
+    letter-spacing: .5px;
+    cursor: pointer;
+}
+.quick-sell-confirm-cancel {
+    border: 1px solid #40577c;
+    color: #dce6ff;
+    background: #172844;
+}
+.quick-sell-confirm-submit {
+    border: 1px solid #b58a3d;
+    color: #ffe0a0;
+    background: linear-gradient(180deg, #49391d, #302512);
+}

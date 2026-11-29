@@ -54,8 +54,22 @@ jobs:
               python -c 'import json; d=json.load(open("/tmp/number-rush-status.json")); assert d.get("ready") is True, d'
               auth_code=$(curl --silent --output /tmp/number-rush-auth.json --write-out "%{http_code}" http://127.0.0.1:8787/api/me)
               test "$auth_code" = "401"
-              curl --silent --show-error --fail http://127.0.0.1:8787/ > /tmp/number-rush-index.html
+              root_code=$(curl --silent --show-error --output /tmp/number-rush-index.html --write-out "%{http_code}" http://127.0.0.1:8787/ || true)
+              if [ "$root_code" != "200" ]; then
+                echo "Root endpoint returned HTTP $root_code"
+                cat /tmp/number-rush-worker.log
+                cat /tmp/number-rush-index.html
+                exit 1
+              fi
               grep -q "<title>NUMBER RUSH</title>" /tmp/number-rush-index.html
+              for asset in style.css app.js GOST-R-50577-93.ttf kremlin-night.jpg; do
+                asset_code=$(curl --silent --show-error --output /tmp/number-rush-asset --write-out "%{http_code}" "http://127.0.0.1:8787/static/$asset" || true)
+                if [ "$asset_code" != "200" ]; then
+                  echo "Static asset /static/$asset returned HTTP $asset_code"
+                  cat /tmp/number-rush-worker.log
+                  exit 1
+                fi
+              done
               exit 0
             fi
             sleep 2

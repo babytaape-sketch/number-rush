@@ -909,16 +909,52 @@ async function listPlate(plateId) {
 }
 
 // Кнопки коллекции
+function confirmQuickSell(plate) {
+    return new Promise(resolve => {
+        const overlay = document.createElement("div");
+        overlay.className = "plate-details-overlay quick-sell-confirm-overlay";
+        const finish = result => {
+            overlay.remove();
+            document.removeEventListener("keydown", onEscape);
+            resolve(result);
+        };
+        const onEscape = event => {
+            if (event.key === "Escape") finish(false);
+        };
+        overlay.innerHTML = `
+            <section class="plate-details-modal quick-sell-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="quick-sell-confirm-title">
+                <button type="button" class="plate-details-close" data-cancel aria-label="Закрыть">×</button>
+                <div class="quick-sell-confirm-icon">💰</div>
+                <h3 id="quick-sell-confirm-title">ПРОДАТЬ НОМЕР?</h3>
+                ${createMiniPlate(plate.number, plate.rarity)}
+                <p class="quick-sell-confirm-text">Номер будет удалён из коллекции, а на баланс поступит:</p>
+                <div class="quick-sell-confirm-price">${formatRubles(plate.quick_sell_price || 0)}</div>
+                <div class="quick-sell-confirm-actions">
+                    <button type="button" class="quick-sell-confirm-cancel" data-cancel>ОТМЕНА</button>
+                    <button type="button" class="quick-sell-confirm-submit" data-confirm>ПРОДАТЬ</button>
+                </div>
+            </section>`;
+        overlay.addEventListener("click", event => {
+            if (event.target === overlay || event.target.closest("[data-cancel]")) finish(false);
+            if (event.target.closest("[data-confirm]")) finish(true);
+        });
+        document.addEventListener("keydown", onEscape);
+        document.body.appendChild(overlay);
+        overlay.querySelector("[data-confirm]")?.focus();
+    });
+}
+
 async function quickSellPlate(plateId) {
-    if (!confirm("Продать этот номер и убрать его из коллекции?")) return;
+    const plate = collectionCache.find(item => Number(item.id) === Number(plateId));
+    if (!plate || !(await confirmQuickSell(plate))) return;
     try {
-        const result = await api(`/api/plates/${plateId}/quick-sell`, {
+        await api(`/api/plates/${plateId}/quick-sell`, {
             method: "POST"
         });
         // Убираем проданный старый номер сразу, даже если барабаны ещё вращаются.
         // refresh() во время спина намеренно не заменяет весь список коллекции,
         // чтобы не показывать выпавший номер раньше завершения анимации.
-        collectionCache = collectionCache.filter(plate => Number(plate.id) !== Number(plateId));
+        collectionCache = collectionCache.filter(item => Number(item.id) !== Number(plateId));
         renderCollection();
         await refresh({ afterSpin: true });
     } catch (e) {

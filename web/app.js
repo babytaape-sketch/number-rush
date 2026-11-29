@@ -1734,11 +1734,22 @@ async function refresh({ afterSpin = false } = {}) {
 
    
     // После спина обновляем только данные, которые реально изменились.
-    // Рынок, рейтинг, магазин и список регионов не нужно запрашивать заново.
-    const [latestCollection, dailyTasks, achievements] = await Promise.all([
+    // При полной загрузке все независимые запросы выполняются одновременно.
+    const optionalRequests = afterSpin ? [] : [
+        api("/api/market"),
+        api("/api/leaderboard"),
+        api("/api/daily-streak"),
+        api("/api/shop"),
+        api("/api/region-choice/options")
+    ];
+    const [
+        latestCollection, dailyTasks, achievements,
+        latestMarket, leaderboard, dailyStreak, shopPackages, regionOptions
+    ] = await Promise.all([
         api("/api/collection"),
         api("/api/daily-tasks"),
-        api("/api/achievements")
+        api("/api/achievements"),
+        ...optionalRequests
     ]);
 
     if (!spinInProgress) {
@@ -1749,13 +1760,6 @@ async function refresh({ afterSpin = false } = {}) {
     renderAchievements(achievements);
 
     if (!afterSpin) {
-        const [latestMarket, leaderboard, dailyStreak, shopPackages, regionOptions] = await Promise.all([
-            api("/api/market"),
-            api("/api/leaderboard"),
-            api("/api/daily-streak"),
-            api("/api/shop"),
-            api("/api/region-choice/options")
-        ]);
         marketCache = latestMarket;
         renderMarket();
         renderLeaderboard(leaderboard);

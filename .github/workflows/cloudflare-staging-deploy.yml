@@ -1,0 +1,54 @@
+name: Deploy Number Rush staging
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cloudflare-integration
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@v6
+      - name: Install Wrangler CLI
+        run: npm install --global wrangler@latest
+      - name: Verify Cloudflare credentials are configured
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing GitHub Actions secret CLOUDFLARE_API_TOKEN"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing GitHub Actions secret CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+      - name: Install project dependencies
+        run: uv sync --dev
+      - name: Apply remote staging D1 migrations
+        run: uv run pywrangler d1 migrations apply number-rush-db --remote
+      - name: Deploy staging Worker
+        run: uv run pywrangler deploy
+      - name: Verify staging health and frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            if curl --silent --show-error --fail https://number-rush-staging.babytaape.workers.dev/health > /tmp/number-rush-health.json; then
+              cat /tmp/number-rush-health.json
+              python -c 'import json; d=json.load(open("/tmp/number-rush-health.json")); assert d.get("ready") is True, d'
+              curl --silent --show-error --fail https://number-rush-staging.babytaape.workers.dev/ > /tmp/number-rush-index.html
+              grep -q "<title>NUMBER RUSH</title>" /tmp/number-rush-index.html
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Staging Worker did not become healthy"
+          exit 1

@@ -27,6 +27,18 @@ uv run pywrangler dev
 In a second terminal, check http://127.0.0.1:8787/health. Expected:
 "ready": true, "database": "connected" and the required D1 tables.
 
+## Automated remote staging deployment
+
+For the manual GitHub Actions deploy workflow, add these repository Actions
+secrets under Settings → Secrets and variables → Actions:
+- `CLOUDFLARE_API_TOKEN` — token with permission to edit Workers Scripts and D1.
+- `CLOUDFLARE_ACCOUNT_ID` — Cloudflare account ID for the staging project.
+
+Then open Actions → Deploy Number Rush staging → Run workflow. This workflow
+applies migrations only to the D1 database configured in wrangler.jsonc and
+deploys only the Worker named `number-rush-staging`. It does not configure a
+Telegram bot token or change the production bot webhook.
+
 ## Remote staging deployment
 
 1. Confirm the selected Cloudflare account and Worker name in wrangler.jsonc.

@@ -21,6 +21,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,6 +44,15 @@ jobs:
         run: uv sync --dev
       - name: Apply remote staging D1 migrations
         run: uv run pywrangler d1 migrations apply number-rush-db --remote
+      - name: Configure existing bot token for staging Mini App auth (optional)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$TELEGRAM_BOT_TOKEN" ]; then
+            echo "TELEGRAM_BOT_TOKEN is not configured; authenticated remote smoke test will be skipped."
+          else
+            printf '%s' "$TELEGRAM_BOT_TOKEN" | uv run pywrangler secret put BOT_TOKEN
+          fi
       - name: Deploy staging Worker
         run: uv run pywrangler deploy
       - name: Verify staging health, frontend assets, and API auth guard
@@ -64,6 +74,11 @@ jobs:
               test "$api_status" = "401"
               echo "Frontend HTML, JS, CSS and unauthenticated API guard passed."
               cat /tmp/number-rush-api.json
+              if [ -n "$TELEGRAM_BOT_TOKEN" ]; then
+                BASE_URL="$base" uv run python scripts/smoke_cloudflare_remote.py
+              else
+                echo "Skipping authenticated remote Mini App smoke test: add TELEGRAM_BOT_TOKEN as a GitHub Actions secret."
+              fi
               exit 0
             fi
             sleep 2

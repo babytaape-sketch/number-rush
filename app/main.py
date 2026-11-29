@@ -1694,36 +1694,30 @@ def get_public_player(player_id: str, authorization: str | None = Header(default
     current_user(authorization)
     with db() as con:
         player = con.execute(
-            """SELECT user_id, username, photo_url, coins, total_spins, COALESCE(xp, 0) AS xp,
-            created_at, rare_plates, inventory_slots FROM users WHERE user_id=?""",
+            """SELECT u.user_id, u.username, u.photo_url, u.coins, u.total_spins,
+                COALESCE(u.xp, 0) AS xp, u.created_at, u.rare_plates, u.inventory_slots,
+                (SELECT COUNT(*) FROM plates p WHERE p.owner_id=u.user_id) AS collection_count,
+                COALESCE((SELECT json_group_object(rarity, amount) FROM (
+                    SELECT rarity, COUNT(*) AS amount FROM plates
+                    WHERE owner_id=u.user_id GROUP BY rarity
+                )), '{}') AS rarities_json,
+                (SELECT COUNT(*) FROM market_transactions WHERE seller_id=u.user_id) AS sales_count,
+                (SELECT COALESCE(SUM(price), 0) FROM market_transactions WHERE seller_id=u.user_id) AS sales_total,
+                (SELECT COUNT(*) FROM market_transactions WHERE buyer_id=u.user_id) AS purchases_count,
+                (SELECT COALESCE(SUM(price), 0) FROM market_transactions WHERE buyer_id=u.user_id) AS purchases_total,
+                (SELECT json_object('number', number, 'rarity', rarity) FROM plates
+                    WHERE owner_id=u.user_id
+                    ORDER BY CASE rarity WHEN 'Mythic' THEN 5 WHEN 'Legendary' THEN 5
+                    WHEN 'Epic' THEN 4 WHEN 'Rare' THEN 3 WHEN 'Uncommon' THEN 2 ELSE 1 END DESC,
+                    id DESC LIMIT 1) AS best_plate_json
+            FROM users u WHERE u.user_id=?""",
             (player_id,)
         ).fetchone()
         if not player:
             raise HTTPException(404, "Игрок не найден")
 
-        collection_count = con.execute(
-            "SELECT COUNT(*) FROM plates WHERE owner_id=?", (player_id,)
-        ).fetchone()[0]
-        rarity_rows = con.execute(
-            "SELECT rarity, COUNT(*) AS amount FROM plates WHERE owner_id=? GROUP BY rarity",
-            (player_id,)
-        ).fetchall()
-        sales = con.execute(
-            "SELECT COUNT(*) AS amount, COALESCE(SUM(price), 0) AS total FROM market_transactions WHERE seller_id=?",
-            (player_id,)
-        ).fetchone()
-        purchases = con.execute(
-            "SELECT COUNT(*) AS amount, COALESCE(SUM(price), 0) AS total FROM market_transactions WHERE buyer_id=?",
-            (player_id,)
-        ).fetchone()
-        best = con.execute(
-            """SELECT number, rarity FROM plates WHERE owner_id=?
-            ORDER BY CASE rarity WHEN 'Mythic' THEN 5 WHEN 'Legendary' THEN 5
-            WHEN 'Epic' THEN 4 WHEN 'Rare' THEN 3 WHEN 'Uncommon' THEN 2 ELSE 1 END DESC,
-            id DESC LIMIT 1""",
-            (player_id,)
-        ).fetchone()
-
+    rarities = json.loads(player["rarities_json"] or "{}")
+    best = json.loads(player["best_plate_json"]) if player["best_plate_json"] else None
     level = player_level_info(player["xp"])
     return {
         "username": player["username"],
@@ -1731,14 +1725,14 @@ def get_public_player(player_id: str, authorization: str | None = Header(default
         "coins": int(player["coins"] or 0),
         "total_spins": int(player["total_spins"] or 0),
         "rare_plates": int(player["rare_plates"] or 0),
-        "collection_count": int(collection_count),
+        "collection_count": int(player["collection_count"]),
         "collection_limit": int(player["inventory_slots"] or DEFAULT_COLLECTION_SLOTS),
         "created_at": int(player["created_at"] or 0),
-        "rarities": {row["rarity"]: int(row["amount"]) for row in rarity_rows},
-        "sales_count": int(sales["amount"]),
-        "sales_total": int(sales["total"]),
-        "purchases_count": int(purchases["amount"]),
-        "purchases_total": int(purchases["total"]),
+        "rarities": {key: int(value) for key, value in rarities.items()},
+        "sales_count": int(player["sales_count"]),
+        "sales_total": int(player["sales_total"]),
+        "purchases_count": int(player["purchases_count"]),
+        "purchases_total": int(player["purchases_total"]),
         "best_plate": {
             "number": best["number"], "rarity": best["rarity"],
             "rarity_ru": RARITY_NAMES.get(best["rarity"], best["rarity"])

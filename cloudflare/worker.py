@@ -1621,30 +1621,35 @@ async def create_star_invoice(package_id: str, request: Request):
 async def get_public_player(player_id: str, request: Request):
     await current_user(request)
     database = db(request)
-    player = await database.prepare("""SELECT user_id,username,photo_url,coins,total_spins,
-        COALESCE(xp,0) AS xp,created_at,rare_plates,inventory_slots
-        FROM users WHERE user_id=?""").bind(player_id).first()
+    player = await database.prepare("""SELECT u.user_id,u.username,u.photo_url,u.coins,u.total_spins,
+        COALESCE(u.xp,0) AS xp,u.created_at,u.rare_plates,u.inventory_slots,
+        (SELECT COUNT(*) FROM plates p WHERE p.owner_id=u.user_id) AS collection_count,
+        COALESCE((SELECT json_group_object(rarity,amount) FROM (
+            SELECT rarity,COUNT(*) AS amount FROM plates
+            WHERE owner_id=u.user_id GROUP BY rarity
+        )), '{}') AS rarities_json,
+        (SELECT COUNT(*) FROM market_transactions WHERE seller_id=u.user_id) AS sales_count,
+        (SELECT COALESCE(SUM(price),0) FROM market_transactions WHERE seller_id=u.user_id) AS sales_total,
+        (SELECT COUNT(*) FROM market_transactions WHERE buyer_id=u.user_id) AS purchases_count,
+        (SELECT COALESCE(SUM(price),0) FROM market_transactions WHERE buyer_id=u.user_id) AS purchases_total,
+        (SELECT json_object('number',number,'rarity',rarity) FROM plates WHERE owner_id=u.user_id
+            ORDER BY CASE rarity WHEN 'Mythic' THEN 5 WHEN 'Legendary' THEN 5
+            WHEN 'Epic' THEN 4 WHEN 'Rare' THEN 3 WHEN 'Uncommon' THEN 2 ELSE 1 END DESC,
+            id DESC LIMIT 1) AS best_plate_json
+        FROM users u WHERE u.user_id=?""").bind(player_id).first()
     if not player:
         raise HTTPException(404, "Игрок не найден")
-    collection_count = await database.prepare("SELECT COUNT(*) AS n FROM plates WHERE owner_id=?").bind(player_id).first()
-    rarity_rows = await database.prepare("SELECT rarity,COUNT(*) AS amount FROM plates WHERE owner_id=? GROUP BY rarity").bind(player_id).all()
-    sales = await database.prepare("""SELECT COUNT(*) AS amount,COALESCE(SUM(price),0) AS total
-        FROM market_transactions WHERE seller_id=?""").bind(player_id).first()
-    purchases = await database.prepare("""SELECT COUNT(*) AS amount,COALESCE(SUM(price),0) AS total
-        FROM market_transactions WHERE buyer_id=?""").bind(player_id).first()
-    best = await database.prepare("""SELECT number,rarity FROM plates WHERE owner_id=?
-        ORDER BY CASE rarity WHEN 'Mythic' THEN 5 WHEN 'Legendary' THEN 5
-        WHEN 'Epic' THEN 4 WHEN 'Rare' THEN 3 WHEN 'Uncommon' THEN 2 ELSE 1 END DESC,
-        id DESC LIMIT 1""").bind(player_id).first()
+    rarities = json.loads(player.get("rarities_json") or "{}")
+    best = json.loads(player["best_plate_json"]) if player.get("best_plate_json") else None
     return {
         "username": player["username"], "avatar_url": player.get("photo_url"),
         "coins": int(player.get("coins") or 0), "total_spins": int(player.get("total_spins") or 0),
-        "rare_plates": int(player.get("rare_plates") or 0), "collection_count": int(collection_count["n"]),
+        "rare_plates": int(player.get("rare_plates") or 0), "collection_count": int(player["collection_count"]),
         "collection_limit": int(player.get("inventory_slots") or DEFAULT_COLLECTION_SLOTS),
         "created_at": int(player.get("created_at") or 0),
-        "rarities": {r["rarity"]: int(r["amount"]) for r in rarity_rows.results},
-        "sales_count": int(sales["amount"]), "sales_total": int(sales["total"]),
-        "purchases_count": int(purchases["amount"]), "purchases_total": int(purchases["total"]),
+        "rarities": {key: int(value) for key, value in rarities.items()},
+        "sales_count": int(player["sales_count"]), "sales_total": int(player["sales_total"]),
+        "purchases_count": int(player["purchases_count"]), "purchases_total": int(player["purchases_total"]),
         "best_plate": {"number": best["number"], "rarity": best["rarity"],
             "rarity_ru": RARITY_RU.get(best["rarity"], best["rarity"])} if best else None,
         **level_info(player.get("xp", 0))

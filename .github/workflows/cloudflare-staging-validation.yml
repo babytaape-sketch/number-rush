@@ -35,8 +35,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: Install project and development dependencies
         run: uv sync --dev
-      - name: Compile Python Worker modules
-        run: uv run python -m compileall -q cloudflare
+      - name: Compile Python application and operational scripts
+        run: uv run python -m compileall -q app cloudflare scripts
+      - name: Check Node.js operational scripts
+        run: node --check scripts/readonly_load_test.mjs
       - name: Run unit and parity tests
         run: uv run python -m unittest discover -s tests -v
       - name: Verify Pywrangler is available

@@ -1554,36 +1554,20 @@ function renderShop(packages, regionOptions = [], pendingRegionCode = null, inve
     const regionRoot = $("shop-region-choice");
     if (regionRoot) {
         if (pendingRegionCode) {
-            const selected = (regionOptions || []).find(item => item.code === pendingRegionCode);
             regionRoot.innerHTML = `
-                <article class="shop-region-card is-pending">
-                    <div class="shop-region-icon">📍</div>
-                    <div class="shop-region-copy">
-                        <strong>Регион уже выбран</strong>
-                        <p>Следующий номер будет с кодом <b>${escapeHtml(pendingRegionCode)}</b> — ${escapeHtml(selected?.name || "выбранный регион")}. Выбор автоматически сбросится после прокрутки.</p>
-                    </div>
-                    <span class="shop-region-status">ОЖИДАЕТ СПИН</span>
-                </article>`;
+                <div class="hero-region-compact is-pending">
+                    <span>РЕГИОН ${escapeHtml(pendingRegionCode)}</span>
+                    <small>Выбран</small>
+                </div>`;
         } else {
             const options = (regionOptions || []).map(item =>
                 `<option value="${escapeHtml(item.code)}">${escapeHtml(item.code)} · ${escapeHtml(item.name)}</option>`
             ).join("");
             regionRoot.innerHTML = `
-                <article class="shop-region-card">
-                    <div class="shop-region-icon">📍</div>
-                    <div class="shop-region-copy">
-                        <span class="shop-region-kicker">ПЕРСОНАЛЬНЫЙ РЕГИОН</span>
-                        <strong>Выбор своего региона</strong>
-                        <p>Выбери код — он гарантированно появится на следующем номере. После одной прокрутки выбор сбросится.</p>
-                    </div>
-                    <label class="shop-region-label" for="shop-region-search">НАЙТИ РЕГИОН</label>
-                    <input id="shop-region-search" class="shop-region-search" type="search" placeholder="Название или код региона…" autocomplete="off">
-                    <label class="shop-region-label" for="shop-region-select">КОД РЕГИОНА</label>
-                    <select id="shop-region-select" class="shop-region-select">${options}</select>
-                    <div id="shop-region-no-results" class="shop-region-no-results" hidden>Ничего не найдено. Попробуй другое название или код.</div>
-                    <div class="shop-region-price">10 000₽</div>
-                    <button type="button" class="shop-buy-button shop-region-buy" data-buy-region-choice>КУПИТЬ ЗА 10 000₽</button>
-                </article>`;
+                <div class="hero-region-compact">
+                    <select id="shop-region-select" class="shop-region-select" aria-label="Выбрать регион">${options}</select>
+                    <button type="button" class="shop-buy-button shop-region-buy" data-buy-region-choice>ВЫБРАТЬ</button>
+                </div>`;
         }
     }
 

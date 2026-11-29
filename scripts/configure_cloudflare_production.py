@@ -3,7 +3,8 @@
 
 This runs only in the protected GitHub Actions production-deploy workflow.
 It never reads, copies, or modifies the staging D1 database. It is safe to rerun:
-an existing production database is reused by its exact name.
+an existing production database is reused by its exact name. The Worker is
+explicitly tagged as production so health checks cannot misreport its role.
 """
 from __future__ import annotations
 

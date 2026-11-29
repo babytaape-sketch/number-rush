@@ -222,16 +222,23 @@ async def quick_sell_plate(plate_id: int, request: Request):
         raise HTTPException(409, "Сначала снимите номер с рынка")
     price = max(5, int(plate_value(plate["number"], plate["rarity"]) * 0.70))
     now = int(time.time())
-    deleted = await database.prepare("DELETE FROM plates WHERE id=? AND owner_id=? AND NOT EXISTS (SELECT 1 FROM listings WHERE plate_id=?)").bind(plate_id, uid, plate_id).run()
-    if int((deleted.meta or {}).get("changes", 0)) != 1:
+    # Keep deletion, credit, history and task progress in one atomic D1 batch.
+    results = await database.batch([
+        database.prepare("""DELETE FROM plates WHERE id=? AND owner_id=?
+            AND NOT EXISTS (SELECT 1 FROM listings WHERE plate_id=?)""").bind(plate_id, uid, plate_id),
+        database.prepare("""UPDATE users SET coins=coins+?,xp=COALESCE(xp,0)+15
+            WHERE user_id=? AND changes()=1""").bind(price, uid),
+        database.prepare("""INSERT INTO market_transactions(plate_id,buyer_id,seller_id,price,created_at)
+            SELECT ?,'INSTANT_SALE',?,?,? WHERE changes()=1""").bind(plate_id, uid, price, now),
+        database.prepare("""INSERT INTO daily_task_progress(user_id,task_date,task_key,progress,claimed)
+            SELECT ?,?,'sell_1',1,0 WHERE changes()=1
+            ON CONFLICT(user_id,task_date,task_key)
+            DO UPDATE SET progress=MIN(1,progress+1) WHERE claimed=0""").bind(uid, daily_task_date(now)),
+    ])
+    if int((results[0].meta or {}).get("changes", 0)) != 1:
         raise HTTPException(409, "Номер уже изменился или выставлен на рынок")
-    await database.prepare("UPDATE users SET coins=coins+?, xp=COALESCE(xp,0)+15 WHERE user_id=?").bind(price, uid).run()
-    await database.prepare("""INSERT INTO market_transactions (plate_id,buyer_id,seller_id,price,created_at)
-        VALUES (?, 'INSTANT_SALE', ?, ?, ?)""").bind(plate_id, uid, price, now).run()
-    await database.prepare("""INSERT INTO daily_task_progress(user_id,task_date,task_key,progress,claimed)
-        VALUES(?,?, 'sell_1',1,0) ON CONFLICT(user_id,task_date,task_key)
-        DO UPDATE SET progress=MIN(1,progress+1) WHERE claimed=0""").bind(uid, daily_task_date(now)).run()
-    return {"ok": True, "success": True, "coins_added": price, "coins": int(user.get("coins",0))+price}
+    updated = await database.prepare("SELECT coins FROM users WHERE user_id=?").bind(uid).first()
+    return {"ok": True, "success": True, "coins_added": price, "coins": int(updated["coins"])}
 
 
 MARKET_AUCTION_WAIT_SECONDS = 24 * 60 * 60
@@ -1169,57 +1176,97 @@ async def spin(request: Request, free: bool = False, bonus: bool = False, legend
     database = db(request)
     uid = user["user_id"]
     now = int(time.time())
-    row = await database.prepare("""SELECT coins, spins, last_free_spin_at, bonus_spins_pending,
-        legendary_spins_pending, next_region_code, inventory_slots, bonus_spin_progress
+    row = await database.prepare("""SELECT coins,spins,last_free_spin_at,bonus_spins_pending,
+        legendary_spins_pending,next_region_code,inventory_slots,bonus_spin_progress
         FROM users WHERE user_id=?""").bind(uid).first()
-    if not row: raise HTTPException(404, "Игрок не найден")
+    if not row:
+        raise HTTPException(404, "Игрок не найден")
+
     count = await database.prepare("SELECT COUNT(*) AS n FROM plates WHERE owner_id=?").bind(uid).first()
     capacity = int(row.get("inventory_slots") or 10)
-    if int(count["n"]) + max(0,int(row.get("legendary_spins_pending") or 0)-(1 if legendary else 0)) >= capacity:
+    pending_after = max(0, int(row.get("legendary_spins_pending") or 0) - (1 if legendary else 0))
+    if int(count["n"]) + pending_after >= capacity:
         raise HTTPException(400, f"Коллекция заполнена: {count['n']} из {capacity} слотов.")
-    free_ready = int(row.get("last_free_spin_at") or 0)==0 or now-int(row.get("last_free_spin_at") or 0)>=86400
+
+    free_ready = int(row.get("last_free_spin_at") or 0) == 0 or now-int(row.get("last_free_spin_at") or 0) >= 86400
     used_free = used_bonus = used_paid = used_legendary = False
     if legendary:
-        if int(row.get("legendary_spins_pending") or 0)<=0: raise HTTPException(400,"У тебя нет купленного легендарного спина.")
-        changed=await database.prepare("UPDATE users SET legendary_spins_pending=legendary_spins_pending-1 WHERE user_id=? AND legendary_spins_pending>0").bind(uid).run()
-        used_legendary=True
+        if int(row.get("legendary_spins_pending") or 0) <= 0:
+            raise HTTPException(400, "У тебя нет купленного легендарного спина.")
+        consume = database.prepare("""UPDATE users SET legendary_spins_pending=legendary_spins_pending-1
+            WHERE user_id=? AND legendary_spins_pending>0
+              AND (SELECT COUNT(*) FROM plates WHERE owner_id=?)
+                  + MAX(0,COALESCE(legendary_spins_pending,0)-1) < COALESCE(inventory_slots,10)""").bind(uid, uid)
+        used_legendary = True
     elif bonus:
-        if int(row.get("bonus_spins_pending") or 0)<=0: raise HTTPException(400,"Бонусный спин пока недоступен.")
-        changed=await database.prepare("UPDATE users SET bonus_spins_pending=bonus_spins_pending-1 WHERE user_id=? AND bonus_spins_pending>0").bind(uid).run()
-        used_bonus=True
+        if int(row.get("bonus_spins_pending") or 0) <= 0:
+            raise HTTPException(400, "Бонусный спин пока недоступен.")
+        consume = database.prepare("""UPDATE users SET bonus_spins_pending=bonus_spins_pending-1
+            WHERE user_id=? AND bonus_spins_pending>0
+              AND (SELECT COUNT(*) FROM plates WHERE owner_id=?)
+                  + MAX(0,COALESCE(legendary_spins_pending,0)) < COALESCE(inventory_slots,10)""").bind(uid, uid)
+        used_bonus = True
     elif free:
-        if not free_ready: raise HTTPException(400,"Бесплатный спин пока недоступен.")
-        changed=await database.prepare("UPDATE users SET last_free_spin_at=?, free_spin_notified_for=0 WHERE user_id=? AND (last_free_spin_at=0 OR last_free_spin_at<=?)").bind(now,uid,now-86400).run()
-        used_free=True
-    elif int(row.get("spins") or 0)>0:
-        changed=await database.prepare("UPDATE users SET spins=spins-1 WHERE user_id=? AND spins>0").bind(uid).run()
-    elif int(row.get("coins") or 0)>=1000:
-        changed=await database.prepare("UPDATE users SET coins=coins-1000 WHERE user_id=? AND coins>=1000").bind(uid).run()
-        used_paid=True
+        if not free_ready:
+            raise HTTPException(400, "Бесплатный спин пока недоступен.")
+        consume = database.prepare("""UPDATE users SET last_free_spin_at=?,free_spin_notified_for=0
+            WHERE user_id=? AND (last_free_spin_at=0 OR last_free_spin_at<=?)
+              AND (SELECT COUNT(*) FROM plates WHERE owner_id=?)
+                  + MAX(0,COALESCE(legendary_spins_pending,0)) < COALESCE(inventory_slots,10)""").bind(
+                      now, uid, now-86400, uid)
+        used_free = True
+    elif int(row.get("spins") or 0) > 0:
+        consume = database.prepare("""UPDATE users SET spins=spins-1
+            WHERE user_id=? AND spins>0
+              AND (SELECT COUNT(*) FROM plates WHERE owner_id=?)
+                  + MAX(0,COALESCE(legendary_spins_pending,0)) < COALESCE(inventory_slots,10)""").bind(uid, uid)
+    elif int(row.get("coins") or 0) >= 1000:
+        consume = database.prepare("""UPDATE users SET coins=coins-1000
+            WHERE user_id=? AND coins>=1000
+              AND (SELECT COUNT(*) FROM plates WHERE owner_id=?)
+                  + MAX(0,COALESCE(legendary_spins_pending,0)) < COALESCE(inventory_slots,10)""").bind(uid, uid)
+        used_paid = True
     else:
-        raise HTTPException(400,"1 спин — 1 000₽")
-    if int((changed.meta or {}).get("changes",0)) != 1:
-        raise HTTPException(409,"Баланс или спины изменились. Обнови игру и попробуй снова.")
+        raise HTTPException(400, "1 спин — 1 000₽")
+
+    # Generate before spending so a generation error cannot consume a spin.
     selected_region = row.get("next_region_code")
-    plate_data = generate_plate_details(forced_rarity="Legendary" if used_legendary else None, forced_region_code=selected_region)
+    plate_data = generate_plate_details(
+        forced_rarity="Legendary" if used_legendary else None,
+        forced_region_code=selected_region,
+    )
     number, rarity_name = plate_data["number"], plate_data["rarity"]
-    xp_gain = 10 + (20 if rarity_name in ("Rare","Epic","Legendary","Mythic") else 0)
-    await database.prepare("""UPDATE users SET total_spins=total_spins+1,
-        bonus_spin_progress=CASE WHEN bonus_spin_progress>=19 THEN 0 ELSE bonus_spin_progress+1 END,
-        bonus_spins_pending=bonus_spins_pending+CASE WHEN bonus_spin_progress>=19 THEN 1 ELSE 0 END,
-        rare_plates=rare_plates+?, xp=xp+?, next_region_code=NULL WHERE user_id=?""").bind(1 if rarity_name in ("Rare","Epic","Legendary","Mythic") else 0,xp_gain,uid).run()
-    inserted=await database.prepare("INSERT INTO plates(owner_id,number,rarity,created_at) VALUES(?,?,?,?)").bind(uid,number,rarity_name,now).run()
-    plate_id=(inserted.meta or {}).get("last_row_id")
-    await database.prepare("""INSERT INTO daily_task_progress(user_id,task_date,task_key,progress,claimed)
-        VALUES(?,?, 'spin_5',1,0) ON CONFLICT(user_id,task_date,task_key)
-        DO UPDATE SET progress=MIN(5,progress+1)""").bind(uid,time.strftime("%Y-%m-%d",time.gmtime(now))).run()
-    if rarity_name in ("Rare","Epic","Legendary","Mythic"):
-        await database.prepare("""INSERT INTO daily_task_progress(user_id,task_date,task_key,progress,claimed)
-            VALUES(?,?, 'rare_1',1,0) ON CONFLICT(user_id,task_date,task_key)
-            DO UPDATE SET progress=MIN(1,progress+1)""").bind(uid,time.strftime("%Y-%m-%d",time.gmtime(now))).run()
-    updated=await database.prepare("""SELECT coins,spins,last_free_spin_at,bonus_spin_progress,
+    is_rare = rarity_name in ("Rare", "Epic", "Legendary", "Mythic")
+    xp_gain = 10 + (20 if is_rare else 0)
+    task_date = daily_task_date(now)
+
+    # All balance consumption, reward counters, plate creation and task progress
+    # commit together. The capacity predicate is rechecked in the consuming UPDATE
+    # to prevent two simultaneous spins from exceeding inventory capacity.
+    results = await database.batch([
+        consume,
+        database.prepare("""UPDATE users SET total_spins=total_spins+1,
+            bonus_spin_progress=CASE WHEN bonus_spin_progress>=19 THEN 0 ELSE bonus_spin_progress+1 END,
+            bonus_spins_pending=bonus_spins_pending+CASE WHEN bonus_spin_progress>=19 THEN 1 ELSE 0 END,
+            rare_plates=rare_plates+?,xp=COALESCE(xp,0)+?,next_region_code=NULL
+            WHERE user_id=? AND changes()=1""").bind(1 if is_rare else 0, xp_gain, uid),
+        database.prepare("""INSERT INTO plates(owner_id,number,rarity,created_at)
+            SELECT ?,?,?,? WHERE changes()=1""").bind(uid, number, rarity_name, now),
+        database.prepare("""INSERT INTO daily_task_progress(user_id,task_date,task_key,progress,claimed)
+            SELECT ?,?,'spin_5',1,0 WHERE changes()=1
+            ON CONFLICT(user_id,task_date,task_key)
+            DO UPDATE SET progress=MIN(5,progress+1)""").bind(uid, task_date),
+        database.prepare("""INSERT INTO daily_task_progress(user_id,task_date,task_key,progress,claimed)
+            SELECT ?,?,'rare_1',1,0 WHERE changes()=1 AND ?=1
+            ON CONFLICT(user_id,task_date,task_key)
+            DO UPDATE SET progress=MIN(1,progress+1)""").bind(uid, task_date, 1 if is_rare else 0),
+    ])
+    if int((results[0].meta or {}).get("changes", 0)) != 1:
+        raise HTTPException(409, "Баланс, спины или место в коллекции изменились. Обнови игру и попробуй снова.")
+    plate_id = (results[2].meta or {}).get("last_row_id")
+    updated = await database.prepare("""SELECT coins,spins,last_free_spin_at,bonus_spin_progress,
         bonus_spins_pending,legendary_spins_pending FROM users WHERE user_id=?""").bind(uid).first()
-    seconds=max(0,86400-(now-int(updated.get("last_free_spin_at") or 0)))
+    seconds = max(0, 86400-(now-int(updated.get("last_free_spin_at") or 0)))
     return {"plate":{"id":plate_id,"number":number,"rarity":rarity_name,"rarity_ru":RARITY_NAMES[rarity_name],
         "tags":plate_data["tags"],"points":plate_data["points"],"region":plate_data["region"],
         "region_name":plate_data["region_name"],"quick_sell_price":int(plate_value(number,rarity_name)*0.70)},

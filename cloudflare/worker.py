@@ -32,12 +32,13 @@ async def current_user(request):
     raw = authorization.removeprefix("tma ").strip()
     env = request.scope["env"]
     bot_token = getattr(env, "BOT_TOKEN", None)
+    webapp_secret = getattr(env, "TELEGRAM_WEBAPP_SECRET", None)
     if not raw:
         raise HTTPException(401, "Открой игру из Telegram")
-    if not bot_token:
+    if not bot_token and not webapp_secret:
         raise HTTPException(503, "Telegram авторизация ещё не настроена на Cloudflare")
     try:
-        tg_user = validate_telegram_init_data(raw, bot_token)
+        tg_user = validate_telegram_init_data(raw, bot_token, secret_key_hex=webapp_secret)
         uid = str(tg_user["id"])
     except Exception:
         raise HTTPException(401, "Некорректная или устаревшая авторизация Telegram")

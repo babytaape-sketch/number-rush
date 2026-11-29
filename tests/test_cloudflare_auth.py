@@ -26,6 +26,23 @@ class TelegramInitDataTests(unittest.TestCase):
         raw = self.make_init_data()
         self.assertEqual(validate_telegram_init_data(raw, "test-bot-token", now=1_800_000_000)["id"], 12345)
 
+    def test_valid_signature_with_precomputed_webapp_secret(self):
+        raw = self.make_init_data()
+        secret = hmac.new(b"WebAppData", b"test-bot-token", hashlib.sha256).hexdigest()
+        self.assertEqual(
+            validate_telegram_init_data(
+                raw, now=1_800_000_000, secret_key_hex=secret
+            )["id"],
+            12345,
+        )
+
+    def test_invalid_precomputed_secret_is_rejected(self):
+        raw = self.make_init_data()
+        with self.assertRaises(ValueError):
+            validate_telegram_init_data(
+                raw, now=1_800_000_000, secret_key_hex="not-a-valid-secret"
+            )
+
     def test_tampered_data_is_rejected(self):
         raw = self.make_init_data().replace("Test", "Other")
         with self.assertRaises(ValueError):

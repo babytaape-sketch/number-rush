@@ -51,7 +51,9 @@ jobs:
           if [ -z "$TELEGRAM_BOT_TOKEN" ]; then
             echo "TELEGRAM_BOT_TOKEN is not configured; authenticated remote smoke test will be skipped."
           else
-            printf '%s' "$TELEGRAM_BOT_TOKEN" | wrangler secret put BOT_TOKEN
+            webapp_secret="$(python -c 'import hashlib,hmac,os; print(hmac.new(b"WebAppData", os.environ["TELEGRAM_BOT_TOKEN"].encode(), hashlib.sha256).hexdigest())')"
+            printf '%s' "$webapp_secret" | wrangler secret put TELEGRAM_WEBAPP_SECRET
+            unset webapp_secret
           fi
       - name: Deploy staging Worker
         run: uv run pywrangler deploy

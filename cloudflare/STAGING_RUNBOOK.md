@@ -35,7 +35,7 @@ secrets under Settings → Secrets and variables → Actions:
 - `CLOUDFLARE_API_TOKEN` — token with permission to edit Workers Scripts and D1.
 - `CLOUDFLARE_ACCOUNT_ID` — Cloudflare account ID for the staging project.
 
-Optionally add `TELEGRAM_BOT_TOKEN` — the existing `@Number_Rush_Bot` token. The deploy workflow stores it only as the staging Worker secret `BOT_TOKEN`, then runs a remote authenticated smoke test with synthetic initData signed using that token. This verifies the HMAC configuration without changing the production bot webhook or sending real Telegram updates. The smoke test creates one synthetic user in staging D1 and only reads the remaining API endpoints.
+Optionally add `TELEGRAM_BOT_TOKEN` — the existing `@Number_Rush_Bot` token. The deploy workflow derives the Telegram WebApp HMAC key in the GitHub runner and stores only that derived key as staging Worker secret `TELEGRAM_WEBAPP_SECRET` (the raw bot token is not sent to Cloudflare), then runs a remote authenticated smoke test with synthetic initData signed using that token. This verifies the HMAC configuration without changing the production bot webhook or sending real Telegram updates. The smoke test creates one synthetic user in staging D1 and only reads the remaining API endpoints.
 
 After adding the Cloudflare secrets (and optionally `TELEGRAM_BOT_TOKEN`), request a staging deployment. The deploy workflow runs
 only for an explicit `[deploy-staging]` commit on `cloudflare-integration`

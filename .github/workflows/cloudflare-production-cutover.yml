@@ -20,6 +20,17 @@ jobs:
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
     steps:
+      - name: Normalize Telegram token secret
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, re
+          token = os.environ["TELEGRAM_BOT_TOKEN"].strip()
+          assert re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token), "Telegram token secret has an unexpected format"
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write("TELEGRAM_BOT_TOKEN=" + token + "\\n")
+          PY
       - name: Verify credentials and production Worker readiness
         shell: bash
         run: |

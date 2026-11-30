@@ -2832,7 +2832,7 @@ def telegram_polling():
                         "chat_id": chat_id,
                         "text": (
                             "Добро пожаловать в NUMBER RUSH! "
-                            "Готов испытать удачу?"
+                            "Выбей номер мечты!"
                         ),
                         "reply_markup": keyboard
                     })

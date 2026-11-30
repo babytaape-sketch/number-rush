@@ -1754,7 +1754,7 @@ async def telegram_support_webhook(request: Request):
             ticket = await env.DB.prepare("SELECT * FROM support_tickets WHERE id=?").bind(ticket_id).first()
             if ticket:
                 if action == "claim":
-                    await env.DB.prepare("UPDATE support_tickets SET status='working',claimed_by=?,updated_at=? WHERE id=? AND status!='closed'").bind(sender_id, sender_id, int(time.time()), ticket_id).run()
+                    await env.DB.prepare("UPDATE support_tickets SET status='working',claimed_by=?,updated_at=? WHERE id=? AND status!='closed'").bind(sender_id, int(time.time()), ticket_id).run()
                 elif action == "close":
                     await env.DB.prepare("UPDATE support_tickets SET status='closed',closed_at=?,updated_at=? WHERE id=?").bind(int(time.time()), int(time.time()), ticket_id).run()
                 elif action == "reopen":

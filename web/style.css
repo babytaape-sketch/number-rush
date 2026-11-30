@@ -4606,11 +4606,21 @@ header { margin-bottom: 8px; }
     transform-origin: center;
 }
 
-/* Cross-platform plate typography: compensate for GOST font vertical metrics */
+/* Adjust plate character alignment on desktop and Android */
 .plate-main,
 .mini-plate-main,
 .region-code,
 .mini-region-code {
     position: relative;
-    top: .06em;
+    top: .12em;
+}
+
+/* Keep the original, unshifted alignment on iPhone/iOS */
+@supports (-webkit-touch-callout: none) {
+    .plate-main,
+    .mini-plate-main,
+    .region-code,
+    .mini-region-code {
+        top: 0;
+    }
 }

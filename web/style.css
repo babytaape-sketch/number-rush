@@ -1070,7 +1070,7 @@ footer {
 /* Коррекция вертикального положения символов на разных платформах */
 .slot-symbol {
     position: relative;
-    top: .06em;
+    top: .12em;
 }
 
 .mini-plate-main {

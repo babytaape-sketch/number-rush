@@ -2828,9 +2828,10 @@ def telegram_polling():
                         ]]
                     }
 
-                    telegram_request("sendMessage", {
+                    telegram_request("sendPhoto", {
                         "chat_id": chat_id,
-                        "text": (
+                        "photo": "https://i.ibb.co/S75Hgs9M/AA0-D37-A9-7-F44-432-A-AF8-C-B7-ED9-D8-D659-F.png",
+                        "caption": (
                             "Добро пожаловать в NUMBER RUSH! "
                             "Выбей номер мечты!"
                         ),

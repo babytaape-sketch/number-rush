@@ -4598,3 +4598,10 @@ header { margin-bottom: 8px; }
         width: 9px !important;
     }
 }
+
+
+/* Collection cards: slightly enlarge the region digits without changing plate proportions */
+.collection-item .mini-region-code {
+    transform: scale(1.12);
+    transform-origin: center;
+}

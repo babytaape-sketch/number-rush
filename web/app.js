@@ -1137,6 +1137,7 @@ $("items").addEventListener("click", event => {
         if (card) {
             const id = Number(card.dataset.plateId || card.querySelector("[data-plate-details]")?.dataset.plateDetails);
             if (id) {
+                try { tg?.HapticFeedback?.impactOccurred("light"); } catch (_) {}
                 if (selectedCollectionIds.has(id)) selectedCollectionIds.delete(id);
                 else selectedCollectionIds.add(id);
                 renderCollection();
@@ -1215,7 +1216,7 @@ function renderCollection() {
                     ${createMiniPlate(p.number, p.rarity)}
                 </div>
                 <div class="collection-plate-meta">
-                    <button type="button" class="collection-details-button" data-plate-details="${p.id}">ПОДРОБНЕЕ <span>↗</span></button>
+                    ${collectionSelectMode ? '<span class="collection-details-button collection-details-muted">ВЫБРАТЬ НОМЕР</span>' : '<button type="button" class="collection-details-button" data-plate-details="' + p.id + '">ПОДРОБНЕЕ <span>↗</span></button>'}
                     <small class="collection-rarity-label">${escapeHtml(rarityNames[p.rarity] || p.rarity)}</small>
                 </div>
                 <small class="collection-value">Оценка: ${formatRubles(p.market_value || 0)}</small>

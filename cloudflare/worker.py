@@ -146,7 +146,7 @@ async def health(request: Request):
             "users", "plates", "listings", "market_transactions",
             "auction_bids", "auction_bid_history", "star_payments",
             "daily_task_progress", "market_notifications",
-            "app_migrations", "user_achievements", "auction_settlements", "support_messages",
+            "app_migrations", "user_achievements", "auction_settlements", "support_messages", "support_tickets",
         }
         tables = set(result["tables"])
         missing = sorted(required - tables)
@@ -1688,9 +1688,11 @@ async def support_admin_message(env, token, admin_id, text_value, keyboard=None)
 async def support_show_tickets(env, token, admin_id, status="active"):
     where = "status IN ('open','working')" if status == "active" else "status=?"
     params = [] if status == "active" else [status]
-    rows = await env.DB.prepare(
-        f"SELECT id,user_id,username,status,created_at,updated_at FROM support_tickets WHERE {where} ORDER BY updated_at DESC LIMIT 20"
-    ).bind(*params).all()
+    query = f"SELECT id,user_id,username,status,created_at,updated_at FROM support_tickets WHERE {where} ORDER BY updated_at DESC LIMIT 20"
+    statement = env.DB.prepare(query)
+    if params:
+        statement = statement.bind(*params)
+    rows = await statement.all()
     tickets = rows.results or []
     counts = await env.DB.prepare(
         "SELECT status,COUNT(*) AS total FROM support_tickets GROUP BY status"

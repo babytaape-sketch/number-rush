@@ -1985,25 +1985,24 @@ def spin(free: bool = False, bonus: bool = False, legendary: bool = False, autho
                 (now, uid)
             )
 
-        elif row["spins"] > 0:
+        elif not row["preferred_region_code"] and row["spins"] > 0:
             con.execute(
                 "UPDATE users SET spins=spins-1 WHERE user_id=?",
                 (uid,)
             )
 
-        elif row["coins"] >= 1000:
-            used_paid_spin = True
-
-            con.execute(
-                "UPDATE users SET coins=coins-1000 WHERE user_id=?",
-                (uid,)
-            )
-
         else:
-            con.rollback()
-            raise HTTPException(
-                400,
-                "1 спин - 1 000₽"
+            paid_spin_price = REGION_CHOICE_PRICE if row["preferred_region_code"] else 1000
+            if row["coins"] < paid_spin_price:
+                con.rollback()
+                raise HTTPException(
+                    400,
+                    f"1 спин - {paid_spin_price:,}₽".replace(",", " ")
+                )
+            used_paid_spin = True
+            con.execute(
+                "UPDATE users SET coins=coins-? WHERE user_id=?",
+                (paid_spin_price, uid)
             )
 
         selected_region_code = row["preferred_region_code"] or row["next_region_code"]

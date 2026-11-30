@@ -2594,7 +2594,7 @@ def cancel_listing(listing_id: int, authorization: str | None = Header(default=N
 # =========================================================
 
 TELEGRAM_API = f"https://api.telegram.org/bot{BOT_TOKEN}"
-WEB_APP_URL = "https://number-rush-5jne.onrender.com"
+WEB_APP_URL = "https://number-rush-5jne.onrender.com/?v=20261130-region-picker-refresh-3"
 
 
 def telegram_request(method, payload):

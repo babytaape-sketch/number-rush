@@ -4461,3 +4461,71 @@ header { margin-bottom: 8px; }
 .region-confirm-actions button { min-height:44px; border-radius:11px; font-weight:900; }
 .region-confirm-actions .region-picker-cancel { width:100%; }
 .region-confirm-actions .region-result-ok { width:100%; }
+
+
+/* Bulk sale preview: same plate proportions and frame sizing as the TOP leaderboard */
+.quick-sell-bulk-preview {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 172px));
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+}
+.quick-sell-bulk-plate {
+    width: 100%;
+    max-width: 172px;
+    min-width: 0;
+    box-sizing: border-box;
+}
+.quick-sell-bulk-plate .mini-plate {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    aspect-ratio: 520 / 112;
+    box-sizing: border-box;
+    overflow: hidden;
+    margin: 0;
+    transform: none;
+    border-width: 2px;
+    border-radius: 5px;
+}
+.quick-sell-bulk-plate .mini-plate-main {
+    display: flex;
+    flex: 0 0 75%;
+    width: 75%;
+    min-width: 0;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    font-family: "GOSTPlate", Arial, sans-serif;
+    font-size: clamp(15px, 3vw, 23px) !important;
+    font-weight: 400;
+    line-height: 1;
+    letter-spacing: 0;
+    text-align: center;
+}
+.quick-sell-bulk-plate .mini-plate-region {
+    flex: 0 0 25%;
+    width: 25%;
+    min-width: 0;
+    box-sizing: border-box;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 2px;
+    padding: 2px 3px;
+    border-left-width: 1px;
+}
+.quick-sell-bulk-plate .mini-region-code {
+    font-family: "GOSTPlate", Arial, sans-serif;
+    font-size: clamp(9px, 1.8vw, 14px) !important;
+    font-weight: 400;
+    line-height: 1;
+}
+@media (max-width: 520px) {
+    .quick-sell-bulk-preview { gap: 8px; }
+    .quick-sell-bulk-plate .mini-plate-main {
+        font-size: clamp(11px, 3.2vw, 16px) !important;
+    }
+    .quick-sell-bulk-plate .mini-region-code {
+        font-size: clamp(7px, 2vw, 10px) !important;
+    }
+}

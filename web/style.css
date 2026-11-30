@@ -4562,3 +4562,20 @@ header { margin-bottom: 8px; }
         width: 6px !important;
     }
 }
+
+
+/* Bulk-sale preview: enlarge plate characters only; keep RUS and flag unchanged */
+.quick-sell-bulk-plate .mini-plate-main {
+    font-size: clamp(18px, 3.8vw, 29px) !important;
+}
+.quick-sell-bulk-plate .mini-region-code {
+    font-size: clamp(12px, 2.4vw, 18px) !important;
+}
+@media (max-width: 520px) {
+    .quick-sell-bulk-plate .mini-plate-main {
+        font-size: clamp(14px, 4vw, 20px) !important;
+    }
+    .quick-sell-bulk-plate .mini-region-code {
+        font-size: clamp(9px, 2.6vw, 13px) !important;
+    }
+}

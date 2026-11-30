@@ -1011,10 +1011,7 @@ def classify_plate(letters, digits, region_code):
         return "Legendary"
 
     if digits == "000":
-        if letters in RARE_WITH_PLAIN_DIGITS and digits not in BEAUTIFUL_DIGITS:
-        return "Rare"
-
-    return "Common"
+        return "Common"
 
     # 001 is a recognizable but less powerful pattern: Rare, not Epic.
     if digits == "001":

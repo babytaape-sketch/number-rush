@@ -4605,3 +4605,12 @@ header { margin-bottom: 8px; }
     transform: scale(1.12);
     transform-origin: center;
 }
+
+/* Cross-platform plate typography: compensate for GOST font vertical metrics */
+.plate-main,
+.mini-plate-main,
+.region-code,
+.mini-region-code {
+    position: relative;
+    top: .06em;
+}

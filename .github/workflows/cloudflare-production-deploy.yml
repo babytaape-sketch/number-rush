@@ -81,11 +81,7 @@ jobs:
           support_webhook_secret="$(python -c 'import hashlib,hmac,os; print(hmac.new(b"NumberRushSupportWebhook", os.environ["SUPPORT_BOT_TOKEN"].encode(), hashlib.sha256).hexdigest())')"
           printf '%s' "$SUPPORT_BOT_TOKEN" | wrangler secret put SUPPORT_BOT_TOKEN
           printf '%s' "$support_webhook_secret" | wrangler secret put SUPPORT_BOT_WEBHOOK_SECRET
-          response="$(curl --silent --show-error --fail-with-body -X POST \\
-            "https://api.telegram.org/bot${SUPPORT_BOT_TOKEN}/setWebhook" \\
-            --data-urlencode "url=https://number-rush-production.babytaape.workers.dev/telegram/support-webhook" \\
-            --data-urlencode "secret_token=$support_webhook_secret" \\
-            --data-urlencode 'allowed_updates=["message","callback_query"]')"
+          response="$(curl --silent --show-error --fail-with-body -X POST "https://api.telegram.org/bot${SUPPORT_BOT_TOKEN}/setWebhook" --data-urlencode "url=https://number-rush-production.babytaape.workers.dev/telegram/support-webhook" --data-urlencode "secret_token=$support_webhook_secret" --data-urlencode 'allowed_updates=["message","callback_query"]')"
           python -c 'import json,sys; data=json.loads(sys.argv[1]); assert data.get("ok") is True, data; print("Support bot webhook configured.")' "$response"
           unset support_webhook_secret response
       - name: Verify production health, frontend and auth guard

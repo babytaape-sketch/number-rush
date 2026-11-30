@@ -4579,3 +4579,22 @@ header { margin-bottom: 8px; }
         font-size: clamp(9px, 2.6vw, 13px) !important;
     }
 }
+
+
+/* Bulk-sale preview: enlarge RUS label and tricolor */
+.quick-sell-bulk-plate .mini-region-country {
+    font-size: clamp(5px, .65vw, 7px) !important;
+}
+.quick-sell-bulk-plate .mini-region-flag {
+    width: clamp(9px, 1vw, 13px) !important;
+    height: auto !important;
+    aspect-ratio: 3 / 2 !important;
+}
+@media (max-width: 520px) {
+    .quick-sell-bulk-plate .mini-region-country {
+        font-size: 4px !important;
+    }
+    .quick-sell-bulk-plate .mini-region-flag {
+        width: 9px !important;
+    }
+}

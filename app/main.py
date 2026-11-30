@@ -1676,16 +1676,28 @@ def generate_plate_details(forced_rarity=None, forced_region_code=None):
         while digits in BEAUTIFUL_DIGITS:
             digits = random_digits()
 
-    # В 10% обычных генераций подбираем цифры из семейства выбранного региона.
-    # Региональное совпадение само влияет на редкость, поэтому фиксируем итоговую классификацию.
-    if not forced_rarity and random.random() < 0.10:
+    # У каждого региона свой шанс на точное совпадение с выбранным кодом.
+    # Больше кодов в регионе и больший региональный вес дают небольшой бонус,
+    # но не меняют базовые шансы редкостей и не гарантируют дорогие номера.
+    if not forced_rarity:
         region_family = next(
             (codes for name, codes in REGIONS.items() if region_code in codes),
             [region_code]
         )
-        matching_digits = sorted({str(code).zfill(3) for code in region_family} - {"000"})
-        if matching_digits:
-            digits = random.choice(matching_digits)
+        region_name_for_drop = next(
+            (name for name, codes in REGIONS.items() if region_code in codes),
+            ""
+        )
+        region_weight = REGION_WEIGHTS.get(region_name_for_drop, 1)
+        regional_drop_chance = min(
+            0.22,
+            0.06
+            + max(0, len(region_family) - 1) * 0.02
+            + min(region_weight, 12) * 0.005
+        )
+        if random.random() < regional_drop_chance:
+            # Выпадает именно код выбранного региона, а не случайный код из его семьи.
+            digits = str(region_code).zfill(3)
 
     # Комбинация 000 не существует: блокируем её независимо от ветки генерации.
     if digits == "000":

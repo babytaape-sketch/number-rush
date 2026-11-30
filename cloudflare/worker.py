@@ -1715,6 +1715,7 @@ async def support_show_tickets(env, token, admin_id, status="active"):
     await support_admin_message(env, token, admin_id, "\n".join(lines), keyboard)
 
 
+@app.post("/telegram/support-webhook")
 async def telegram_support_webhook(request: Request):
     env = request.scope["env"]
     expected_secret = getattr(env, "SUPPORT_BOT_WEBHOOK_SECRET", None)

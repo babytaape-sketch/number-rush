@@ -30,7 +30,11 @@ class CloudflareMigrationTests(unittest.TestCase):
             support_columns = {
                 row[1] for row in connection.execute("PRAGMA table_info(support_messages)")
             }
-            self.assertTrue({"admin_message_id", "user_chat_id", "user_id", "created_at"} <= support_columns)
+            self.assertTrue({"admin_message_id", "user_chat_id", "user_id", "created_at", "ticket_id"} <= support_columns)
+            ticket_columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(support_tickets)")
+            }
+            self.assertTrue({"id", "user_chat_id", "user_id", "username", "status", "created_at", "updated_at", "closed_at"} <= ticket_columns)
             indexes = {
                 row[0] for row in connection.execute(
                     "SELECT name FROM sqlite_master WHERE type='index'"

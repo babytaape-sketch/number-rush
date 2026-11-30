@@ -1595,66 +1595,8 @@ def generate_plate_details(forced_rarity=None, forced_region_code=None):
         if not compatible_series:
             rarity = "Epic"
 
-    if rarity == "Common":
-        while True:
-            letters = random_pretty_letters()
-            digits = random_digits()
-
-            if classify_plate(letters, digits, region_code) == "Common":
-                break
-
-    elif rarity == "Uncommon":
-        uncommon_patterns = [
-            "110", "112", "122", "211",
-            "221", "233", "344", "455",
-            "566", "677", "788", "899",
-            "123", "234", "345", "456", "567", "678", "789"
-        ]
-        # Slightly favor the more immediately recognizable paired patterns.
-        featured = {"112", "122", "211", "221"}
-        digits = random.choices(
-            uncommon_patterns,
-            weights=[1.5 if value in featured else 1 for value in uncommon_patterns],
-            k=1
-        )[0]
-        letters = random_pretty_letters()
-        if digits in LADDER_DIGITS:
-            while has_rare_letter_feature(letters):
-                letters = random_pretty_letters()
-
-    elif rarity == "Rare":
-        rare_patterns = [
-            "001", "101", "202", "303", "404",
-            "505", "606", "707", "808", "909",
-            "123", "234", "345", "456", "567", "678", "789"
-        ]
-        # Mirror digits and 001 are Rare; ladders need a strong letter pattern.
-        digits = random.choice(rare_patterns)
-        letters = random_rare_letters() if digits in LADDER_DIGITS else random_pretty_letters()
-
-    elif rarity == "Epic":
-        epic_patterns = [
-            "111", "222", "333", "444",
-            "555", "666", "888", "999",
-            "007", "100", "700", "800", "900"
-        ]
-        # Triple repeats stand out more, so favor them without changing Epic odds.
-        digits = random.choices(
-            epic_patterns,
-            weights=[1.5 if len(set(value)) == 1 else 1 for value in epic_patterns],
-            k=1
-        )[0]
-        if random.random() < 0.25:
-            triple_letter_options = [
-                series for series in GOLD_SERIES
-                if not is_special_series(series, region_code)
-            ]
-            letters = random.choice(triple_letter_options) if triple_letter_options else random_pretty_letters()
-        else:
-            letters = random_pretty_letters()
-
-    elif rarity == "Legendary":
-        # Легендарный номер всегда использует подтверждённую серию и допустимую особую комбинацию.
+    if rarity == "Legendary":
+        # Легендарные номера остаются привязаны к подтверждённым специальным сериям.
         if forced_region_code:
             compatible = [series for series, codes in SPECIAL_SERIES.items() if region_code in codes]
             if not compatible:
@@ -1664,41 +1606,52 @@ def generate_plate_details(forced_rarity=None, forced_region_code=None):
             letters, region_code, region_name = pick_special_series()
         digits = random.choice(sorted(SPECIAL_DIGITS))
 
-    else:  # Legacy Mythic requests are normalized to Legendary
-        if forced_region_code:
-            compatible = [series for series, codes in SPECIAL_SERIES.items() if region_code in codes]
-            if not compatible:
-                raise ValueError("No Legendary series for selected region")
-            letters = random.choice(compatible)
-        else:
-            letters, region_code, region_name = pick_special_series()
-        digits = random_digits()
-        while digits in BEAUTIFUL_DIGITS:
+    else:
+        # Широкая генерация: все допустимые буквы и цифры, а редкость
+        # определяется единым классификатором, а не узким пулом шаблонов.
+        # Небольшой региональный уклон сохранён для обычных прокруток.
+        for _attempt in range(20000):
+            letters = random_letters()
             digits = random_digits()
 
-    # В 10% обычных генераций подбираем цифры из семейства выбранного региона.
-    # Региональное совпадение само влияет на редкость, поэтому фиксируем итоговую классификацию.
-    if not forced_rarity and random.random() < 0.10:
-        region_family = next(
-            (codes for name, codes in REGIONS.items() if region_code in codes),
-            [region_code]
-        )
-        matching_digits = sorted({str(code).zfill(3) for code in region_family} - {"000"})
-        if matching_digits:
-            digits = random.choice(matching_digits)
+            if not forced_rarity and random.random() < 0.10:
+                region_family = next(
+                    (codes for name, codes in REGIONS.items() if region_code in codes),
+                    [region_code]
+                )
+                matching_digits = sorted(
+                    {str(code).zfill(3) for code in region_family} - {"000"}
+                )
+                if matching_digits:
+                    digits = random.choice(matching_digits)
 
-    # Комбинация 000 не существует: блокируем её независимо от ветки генерации.
+            candidate_rarity = classify_plate(letters, digits, region_code)
+            if candidate_rarity == rarity:
+                break
+        else:
+            # Страховочный выход для крайне редких сочетаний.
+            if rarity == "Epic":
+                digits = random.choice(sorted(SPECIAL_DIGITS))
+                letters = random_letters()
+            elif rarity == "Rare":
+                digits = random.choice(["001", "101", "202", "303", "404", "505", "606", "707", "808", "909"])
+                letters = random_letters()
+            elif rarity == "Uncommon":
+                digits = random.choice(["110", "112", "122", "211", "221", "233", "344", "455", "566", "677", "788", "899"])
+                letters = random_letters()
+            else:
+                letters = random_letters(ordinary=True)
+                digits = random_digits()
+
+    # 000 исключён из коллекции независимо от способа генерации.
     if digits == "000":
         return generate_plate_details(forced_rarity, forced_region_code)
 
-    # Дополнительная проверка: номер должен соответствовать редкости.
     actual_rarity = classify_plate(letters, digits, region_code)
     if not forced_rarity:
         rarity = actual_rarity
 
     if actual_rarity != rarity:
-        # Защита от случайного несоответствия.
-        # При покупке сохраняем запрошенную редкость при повторной генерации.
         return generate_plate_details(forced_rarity, forced_region_code)
 
     tags = get_plate_tags(letters, digits, region_code)

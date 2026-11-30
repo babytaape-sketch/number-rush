@@ -1691,14 +1691,31 @@ async function purchaseInventorySlots(button) {
 
 async function deactivateRegionChoice(button) {
     if (button.disabled) return;
-    button.disabled = true;
+    const root = $("shop-region-choice");
+    if (!root || root.querySelector(".region-result-overlay")) return;
+    root.insertAdjacentHTML("beforeend",
+        '<div class="region-picker-overlay region-result-overlay"><div class="region-picker-modal region-result-modal" role="dialog" aria-modal="true" aria-label="Отключить регион"><h3 class="region-picker-heading">ОТКЛЮЧИТЬ РЕГИОН?</h3><p class="region-result-message">Следующие номера снова будут выпадать из разных регионов. Текущий выбранный регион перестанет действовать.</p><div class="region-confirm-actions"><button type="button" class="region-picker-cancel" data-close-region-result>ОСТАВИТЬ</button><button type="button" class="shop-buy-button region-result-ok" data-confirm-region-clear>ОТКЛЮЧИТЬ</button></div></div></div>');
+    root.querySelector("[data-confirm-region-clear]")?.addEventListener("click", () => clearRegionChoice(button));
+}
+
+async function clearRegionChoice(button) {
+    const root = $("shop-region-choice");
+    const confirmButton = root?.querySelector("[data-confirm-region-clear]");
+    if (button.disabled || confirmButton?.disabled) return;
+    if (confirmButton) {
+        confirmButton.disabled = true;
+        confirmButton.textContent = "ОТКЛЮЧАЕМ…";
+    }
     try {
         await api("/api/region-choice/clear", { method: "POST" });
+        root?.querySelector(".region-result-overlay")?.remove();
         await refresh();
-        alert("Закрепление региона отключено. Следующие номера снова будут с разными регионами.");
+        if (root) root.insertAdjacentHTML("beforeend",
+            '<div class="region-picker-overlay region-result-overlay"><div class="region-picker-modal region-result-modal" role="dialog" aria-modal="true"><div class="region-result-mark">✓</div><h3 class="region-picker-heading">РЕГИОН ОТКЛЮЧЁН</h3><p class="region-result-message">Закрепление снято. Следующие номера снова будут выпадать из разных регионов.</p><button type="button" class="shop-buy-button region-result-ok" data-close-region-result>ПОНЯТНО</button></div></div>');
     } catch (error) {
-        alert(error.message);
-        button.disabled = false;
+        root?.querySelector(".region-result-overlay")?.remove();
+        if (root) root.insertAdjacentHTML("beforeend",
+            '<div class="region-picker-overlay region-result-overlay"><div class="region-picker-modal region-result-modal" role="dialog" aria-modal="true"><h3 class="region-picker-heading">НЕ УДАЛОСЬ ОТКЛЮЧИТЬ РЕГИОН</h3><p class="region-result-message">' + escapeHtml(error.message) + '</p><button type="button" class="shop-buy-button region-result-ok" data-close-region-result>ПОНЯТНО</button></div></div>');
     }
 }
 

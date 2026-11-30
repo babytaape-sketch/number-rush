@@ -1118,24 +1118,11 @@ def random_rare_letters():
 
 
 def region_digit_match_kind(digits, region_code):
-    """Match the 3-digit body against this region's own 2/3-digit code family."""
+    """Only an exact match to the selected region code counts."""
     region_code = str(region_code or "").strip()
     if not re.fullmatch(r"\d{2,3}", region_code) or not re.fullmatch(r"\d{3}", str(digits)):
         return None
-
-    region_name = next(
-        (name for name, codes in REGIONS.items() if region_code in codes),
-        None
-    )
-    if not region_name:
-        return None
-
-    own_codes = REGIONS.get(region_name, [region_code])
-    normalized_codes = {str(code).zfill(3) for code in own_codes}
-    if str(digits) not in normalized_codes:
-        return None
-
-    return "exact" if str(digits) == region_code.zfill(3) else "same_region_family"
+    return "exact" if str(digits) == region_code.zfill(3) else None
 
 
 def _rarity_rank(rarity):
@@ -1202,13 +1189,35 @@ def classify_plate(letters, digits, region_code):
     if digits == region_code.zfill(3) and _rarity_rank(base) < _rarity_rank("Uncommon"):
         base = "Uncommon"
 
-    # Other codes assigned to the same region family raise rarity by one tier.
-    if (digits != region_code.zfill(3)
-            and region_digit_match_kind(digits, region_code)
-            and _rarity_rank(base) < _rarity_rank("Epic")):
-        base = _rarity_from_rank(_rarity_rank(base) + 1)
-
     return base
+
+
+# Reclassify existing plates: only the selected region's exact code matches.
+with db() as con:
+    migration_id = "exact_selected_region_code_only_2026_11"
+    if not con.execute("SELECT 1 FROM app_migrations WHERE migration_id=?", (migration_id,)).fetchone():
+        rows = con.execute("SELECT id, number FROM plates").fetchall()
+        for row in rows:
+            parts = str(row["number"] or "").strip().split()
+            if len(parts) != 2 or len(parts[0]) != 6:
+                continue
+            body, region_code = parts
+            letters, digits = body[0] + body[4:6], body[1:4]
+            con.execute(
+                "UPDATE plates SET rarity=? WHERE id=?",
+                (classify_plate(letters, digits, region_code), row["id"])
+            )
+        con.execute("""
+            UPDATE users SET rare_plates=(
+                SELECT COUNT(*) FROM plates
+                WHERE plates.owner_id=users.user_id
+                AND plates.rarity IN ('Rare','Epic','Legendary')
+            )
+        """)
+        con.execute(
+            "INSERT INTO app_migrations (migration_id, applied_at) VALUES (?, ?)",
+            (migration_id, int(time.time()))
+        )
 
 
 # Recalculate every stored plate under the unified digit/letter/region classifier.

@@ -1162,6 +1162,12 @@ def classify_plate(letters, digits, region_code):
 
     triple_digits = len(set(digits)) == 1
     triple_letters = len(set(letters)) == 1
+
+    # Three identical letters together with three identical digits are Legendary,
+    # regardless of whether the letter series is assigned to this region.
+    if triple_digits and triple_letters:
+        return "Legendary"
+
     mirror_digits = digits[0] == digits[2]
     mirror_letters = letters[0] == letters[2]
     adjacent_digit_pair = digits[0] == digits[1] or digits[1] == digits[2]
@@ -2872,3 +2878,29 @@ with db() as con:
             )"""
         )
         con.execute("INSERT INTO app_migrations (migration_id, applied_at) VALUES (?, ?)", (migration_id, int(time.time())))
+
+
+# Triple identical letters plus triple identical digits are Legendary in every region.
+with db() as con:
+    migration_id = "triple_letters_and_digits_legendary_2026_11"
+    if not con.execute("SELECT 1 FROM app_migrations WHERE migration_id=?", (migration_id,)).fetchone():
+        rows = con.execute("SELECT id, number FROM plates").fetchall()
+        for row in rows:
+            parts = str(row["number"] or "").strip().split()
+            if len(parts) != 2 or len(parts[0]) != 6:
+                continue
+            body, region_code = parts
+            letters, digits = body[0] + body[4:6], body[1:4]
+            if len(set(letters)) == 1 and len(set(digits)) == 1 and digits != "000":
+                con.execute("UPDATE plates SET rarity='Legendary' WHERE id=?", (row["id"],))
+        con.execute("""
+            UPDATE users SET rare_plates=(
+                SELECT COUNT(*) FROM plates
+                WHERE plates.owner_id=users.user_id
+                AND plates.rarity IN ('Rare','Epic','Legendary','Mythic')
+            )
+        """)
+        con.execute(
+            "INSERT INTO app_migrations (migration_id, applied_at) VALUES (?, ?)",
+            (migration_id, int(time.time()))
+        )

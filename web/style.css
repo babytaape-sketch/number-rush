@@ -4437,3 +4437,10 @@ header { margin-bottom: 8px; }
 .region-result-message { margin:0 0 18px; color:#dce6ee; font-size:14px; line-height:1.55; }
 .region-result-message b { color:#f4ce82; }
 .region-result-ok { width:100%; min-height:44px; border-radius:11px; font-weight:900; }
+
+
+/* In-game confirmation before clearing the selected region */
+.region-confirm-actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.region-confirm-actions button { min-height:44px; border-radius:11px; font-weight:900; }
+.region-confirm-actions .region-picker-cancel { width:100%; }
+.region-confirm-actions .region-result-ok { width:100%; }

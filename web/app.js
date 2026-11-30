@@ -508,17 +508,19 @@ document.addEventListener("click", event => {
 });
 
 let spinInProgress = false;
+let preferredRegionCode = null;
 
 function updateSpinAvailability() {
     const button = $("spin");
     if (!button) return;
     const legendaryReady = legendarySpinsPending > 0;
-    const insufficient = currentCoins < 1000;
+    const spinPrice = preferredRegionCode ? 10000 : 1000;
+    const insufficient = currentCoins < spinPrice;
     button.classList.toggle("is-legendary-ready", legendaryReady);
     button.disabled = spinInProgress || (!legendaryReady && insufficient);
     button.innerHTML = legendaryReady
         ? '<span class="legendary-spin-spark">✦</span><span class="legendary-spin-copy"><b>ЛЕГЕНДАРНЫЙ СПИН</b><small>НАЖМИ, ЧТОБЫ ЗАПУСТИТЬ</small></span><span class="legendary-spin-arrow">↗</span>'
-        : insufficient ? "1 СПИН — 1 000₽" : 'ГЕНЕРИРОВАТЬ <span>↗</span>';
+        : insufficient ? "1 СПИН — " + spinPrice.toLocaleString("ru-RU") + "₽" : 'ГЕНЕРИРОВАТЬ <span>↗</span>';
 }
 
 function updateFreeSpinTimer() {
@@ -1955,6 +1957,7 @@ async function refresh({ afterSpin = false } = {}) {
     legendarySpinsPending = Number(me.legendary_spins_pending ?? 0);
     collectionSlots = Number(me.collection_limit ?? 10);
     currentCoins = Number(me.coins ?? 0);
+    preferredRegionCode = me.preferred_region_code || null;
     renderRescueFund(me);
     updateSpinAvailability();
 

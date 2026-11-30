@@ -1678,7 +1678,43 @@ async def progress():
     return HTMLResponse(PROGRESS_HTML)
 
 
-@app.post("/telegram/support-webhook")
+async def support_admin_message(env, token, admin_id, text_value, keyboard=None):
+    payload = {"chat_id": int(admin_id), "text": text_value}
+    if keyboard:
+        payload["reply_markup"] = {"inline_keyboard": keyboard}
+    return await telegram_api(env, "sendMessage", payload, token=token)
+
+
+async def support_show_tickets(env, token, admin_id, status="active"):
+    where = "status IN ('open','working')" if status == "active" else "status=?"
+    params = [] if status == "active" else [status]
+    rows = await env.DB.prepare(
+        f"SELECT id,user_id,username,status,created_at,updated_at FROM support_tickets WHERE {where} ORDER BY updated_at DESC LIMIT 20"
+    ).bind(*params).all()
+    tickets = rows.results or []
+    counts = await env.DB.prepare(
+        "SELECT status,COUNT(*) AS total FROM support_tickets GROUP BY status"
+    ).all()
+    totals = {row["status"]: int(row["total"]) for row in (counts.results or [])}
+    title = "АКТИВНЫЕ" if status == "active" else ("НОВЫЕ" if status == "open" else "ЗАКРЫТЫЕ")
+    lines = [f"🎧 NUMBER RUSH — {title}",
+             f"Новые: {totals.get('open', 0)} · В работе: {totals.get('working', 0)} · Закрыты: {totals.get('closed', 0)}"]
+    keyboard = []
+    for ticket in tickets:
+        label = "🟢" if ticket["status"] == "open" else ("🟡" if ticket["status"] == "working" else "⚫")
+        name = str(ticket.get("username") or ticket["user_id"])
+        lines.append(f"{label} #{ticket['id']} · {name}")
+        keyboard.append([{"text": f"#{ticket['id']} · {name[:24]}", "callback_data": f"support:view:{ticket['id']}"}])
+    if not tickets:
+        lines.append("Заявок в этом разделе пока нет.")
+    keyboard.append([
+        {"text": "🆕 Новые", "callback_data": "support:list:open"},
+        {"text": "🟡 Активные", "callback_data": "support:list:active"},
+        {"text": "⚫ Закрытые", "callback_data": "support:list:closed"}
+    ])
+    await support_admin_message(env, token, admin_id, "\n".join(lines), keyboard)
+
+
 async def telegram_support_webhook(request: Request):
     env = request.scope["env"]
     expected_secret = getattr(env, "SUPPORT_BOT_WEBHOOK_SECRET", None)
@@ -1693,6 +1729,57 @@ async def telegram_support_webhook(request: Request):
         update = await request.json()
     except Exception:
         raise HTTPException(400, "Некорректное обновление Telegram")
+
+    callback = update.get("callback_query")
+    if isinstance(callback, dict):
+        callback_id = callback.get("id")
+        sender_id = str((callback.get("from") or {}).get("id") or "")
+        data = str(callback.get("data") or "")
+        if sender_id != admin_id or not data.startswith("support:"):
+            if callback_id:
+                await telegram_api(env, "answerCallbackQuery", {"callback_query_id": callback_id, "text": "Нет доступа"}, token=token)
+            return {"ok": True}
+        parts = data.split(":")
+        action = parts[1] if len(parts) > 1 else ""
+        if action == "list":
+            status = parts[2] if len(parts) > 2 else "active"
+            if status not in ("active", "open", "closed"):
+                status = "active"
+            await support_show_tickets(env, token, admin_id, status)
+        elif len(parts) > 2 and parts[2].isdigit():
+            ticket_id = int(parts[2])
+            ticket = await env.DB.prepare("SELECT * FROM support_tickets WHERE id=?").bind(ticket_id).first()
+            if ticket:
+                if action == "claim":
+                    await env.DB.prepare("UPDATE support_tickets SET status='working',claimed_by=?,updated_at=? WHERE id=? AND status!='closed'").bind(sender_id, sender_id, int(time.time()), ticket_id).run()
+                elif action == "close":
+                    await env.DB.prepare("UPDATE support_tickets SET status='closed',closed_at=?,updated_at=? WHERE id=?").bind(int(time.time()), int(time.time()), ticket_id).run()
+                elif action == "reopen":
+                    await env.DB.prepare("UPDATE support_tickets SET status='open',closed_at=NULL,updated_at=? WHERE id=?").bind(int(time.time()), ticket_id).run()
+                elif action == "view":
+                    messages = await env.DB.prepare("SELECT COUNT(*) AS total FROM support_messages WHERE ticket_id=?").bind(ticket_id).first()
+                    status_text = {"open": "Новая", "working": "В работе", "closed": "Закрыта"}.get(ticket["status"], ticket["status"])
+                    text_value = (f"Заявка #{ticket_id}\nИгрок: {ticket.get('username') or 'Игрок'}\nTelegram ID: {ticket['user_id']}\n"
+                                  f"Статус: {status_text}\nСообщений: {int((messages or {}).get('total', 0))}\n\n"
+                                  "Чтобы ответить игроку, нажми «Ответить» на его пересланном сообщении в этом чате.")
+                    actions = []
+                    if ticket["status"] == "closed":
+                        actions.append({"text": "↩️ Открыть", "callback_data": f"support:reopen:{ticket_id}"})
+                    else:
+                        if ticket["status"] == "open":
+                            actions.append({"text": "🙋 Взять в работу", "callback_data": f"support:claim:{ticket_id}"})
+                        actions.append({"text": "✅ Закрыть", "callback_data": f"support:close:{ticket_id}"})
+                    actions.append({"text": "← К активным", "callback_data": "support:list:active"})
+                    await support_admin_message(env, token, admin_id, text_value, [actions])
+                if action in ("claim", "close", "reopen"):
+                    await support_admin_message(env, token, admin_id, f"Статус заявки #{ticket_id} обновлён.")
+                    await support_show_tickets(env, token, admin_id, "active")
+            else:
+                await support_admin_message(env, token, admin_id, "Заявка не найдена.")
+        if callback_id:
+            await telegram_api(env, "answerCallbackQuery", {"callback_query_id": callback_id}, token=token)
+        return {"ok": True}
+
     message = update.get("message")
     if not isinstance(message, dict):
         return {"ok": True}
@@ -1703,30 +1790,39 @@ async def telegram_support_webhook(request: Request):
     if not sender_id or not chat_id:
         return {"ok": True}
 
-    # Admin replies to the copied user message. The D1 mapping prevents exposing
-    # the user's chat ID and also works for photos, documents and other media.
-    if sender_id == admin_id:
+    text_value = str(message.get("text") or "")
+    if sender_id == admin_id and chat_id == admin_id:
+        command = text_value.split()[0].split("@")[0].lower() if text_value.startswith("/") else ""
+        if command in ("/start", "/help"):
+            await support_admin_message(env, token, admin_id,
+                "Панель поддержки NUMBER RUSH\n/support — активные заявки\n/support new — новые\n/support closed — закрытые\n\nЧтобы ответить игроку, ответь (Reply) на его пересланное сообщение.")
+            return {"ok": True}
+        if command == "/support":
+            section = text_value.split(maxsplit=1)[1].strip().lower() if len(text_value.split(maxsplit=1)) > 1 else "active"
+            status = {"new": "open", "open": "open", "closed": "closed", "active": "active", "all": "active"}.get(section, "active")
+            await support_show_tickets(env, token, admin_id, status)
+            return {"ok": True}
+        # Admin replies to the copied user message. The D1 mapping routes it privately.
         reply = message.get("reply_to_message") or {}
         replied_message_id = reply.get("message_id")
-        if not replied_message_id:
-            return {"ok": True}
-        route_row = await env.DB.prepare(
-            "SELECT user_chat_id FROM support_messages WHERE admin_message_id=?"
-        ).bind(int(replied_message_id)).first()
-        if not route_row:
-            return {"ok": True}
-        copied = await telegram_api(env, "copyMessage", {
-            "chat_id": route_row["user_chat_id"],
-            "from_chat_id": chat_id,
-            "message_id": int(message["message_id"]),
-        }, token=token)
-        if not copied:
-            raise HTTPException(502, "Не удалось отправить ответ пользователю")
+        if replied_message_id:
+            route_row = await env.DB.prepare(
+                "SELECT user_chat_id,ticket_id FROM support_messages WHERE admin_message_id=?"
+            ).bind(int(replied_message_id)).first()
+            if route_row:
+                copied = await telegram_api(env, "copyMessage", {
+                    "chat_id": route_row["user_chat_id"],
+                    "from_chat_id": chat_id,
+                    "message_id": int(message["message_id"]),
+                }, token=token)
+                if not copied:
+                    raise HTTPException(502, "Не удалось отправить ответ пользователю")
+                if route_row.get("ticket_id"):
+                    await env.DB.prepare("UPDATE support_tickets SET updated_at=? WHERE id=?").bind(int(time.time()), route_row["ticket_id"]).run()
         return {"ok": True}
 
     if chat.get("type") != "private":
         return {"ok": True}
-    text_value = str(message.get("text") or "")
     if text_value.startswith("/start"):
         await telegram_api(env, "sendMessage", {
             "chat_id": chat_id,
@@ -1735,10 +1831,27 @@ async def telegram_support_webhook(request: Request):
         return {"ok": True}
 
     username = sender.get("username") or sender.get("first_name") or "Игрок"
-    user_label = f"Обращение в поддержку NUMBER RUSH\nОт: {username}\nTelegram ID: {sender_id}"
+    now = int(time.time())
+    ticket = await env.DB.prepare(
+        "SELECT id FROM support_tickets WHERE user_id=? AND status!='closed' ORDER BY updated_at DESC LIMIT 1"
+    ).bind(sender_id).first()
+    if ticket:
+        ticket_id = int(ticket["id"])
+        await env.DB.prepare("UPDATE support_tickets SET updated_at=?,username=? WHERE id=?").bind(now, username, ticket_id).run()
+    else:
+        created = await env.DB.prepare(
+            "INSERT INTO support_tickets (user_chat_id,user_id,username,status,created_at,updated_at) VALUES (?,?,?,'open',?,?) RETURNING id"
+        ).bind(chat_id, sender_id, username, now, now).first()
+        ticket_id = int(created["id"])
+    user_label = f"🎧 Заявка #{ticket_id} · NUMBER RUSH\nОт: {username}\nTelegram ID: {sender_id}"
     notice = await telegram_api(env, "sendMessage", {
         "chat_id": int(admin_id),
         "text": user_label,
+        "reply_markup": {"inline_keyboard": [[
+            {"text": "Открыть заявку", "callback_data": f"support:view:{ticket_id}"},
+            {"text": "🙋 Взять", "callback_data": f"support:claim:{ticket_id}"},
+            {"text": "✅ Закрыть", "callback_data": f"support:close:{ticket_id}"}
+        ]]}
     }, token=token)
     if not notice:
         raise HTTPException(502, "Не удалось уведомить администратора")
@@ -1750,9 +1863,9 @@ async def telegram_support_webhook(request: Request):
     if not copied:
         raise HTTPException(502, "Не удалось передать сообщение поддержке")
     await env.DB.prepare("""INSERT OR REPLACE INTO support_messages
-        (admin_message_id,user_chat_id,user_id,created_at)
-        VALUES (?,?,?,?)""").bind(
-            int(copied["result"]["message_id"]), chat_id, sender_id, int(time.time())
+        (admin_message_id,user_chat_id,user_id,created_at,ticket_id)
+        VALUES (?,?,?,?,?)""").bind(
+            int(copied["result"]["message_id"]), chat_id, sender_id, now, ticket_id
         ).run()
     return {"ok": True}
 

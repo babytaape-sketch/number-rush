@@ -1279,11 +1279,12 @@ function renderProfile(me) {
     const rarest = me.rarest_plate ? createMiniPlate(me.rarest_plate.number) + '<small>' + escapeHtml(rarityNames[me.rarest_plate.rarity] || me.rarest_plate.rarity) + '</small>' : '<small>Пока нет номеров</small>';
     const xp = Number(me.xp || 0);
     const level = Number(me.level || 1);
+    window.currentPlayerLevel = level;
     const progress = Number(me.progress_percent || 0);
     const nextXp = Number(me.xp_to_next || 0);
     root.innerHTML = '<div class="profile-heading">' + avatar + '<div><strong>' + escapeHtml(name || "Игрок") + '</strong><small>ID: ' + escapeHtml(me.id) + '</small></div></div>' +
       '<section class="level-card">' +
-      '<div class="level-card-top"><div><small>УРОВЕНЬ ИГРОКА</small><strong>Уровень ' + level + '</strong></div><span class="level-title">' + escapeHtml(me.title || "Новичок") + '</span></div>' +
+      '<div class="level-card-top"><div><small>УРОВЕНЬ ИГРОКА</small><strong>Уровень ' + level + '</strong></div><button type="button" class="level-title level-title-button" data-open-levels aria-haspopup="dialog" aria-label="Посмотреть все звания">' + escapeHtml(me.title || "Новичок") + ' <span aria-hidden="true">⌄</span></button></div>' +
       '<div class="level-progress-track"><span style="width:' + progress + '%"></span></div>' +
       '<div class="level-progress-meta"><span>' + xp.toLocaleString("ru-RU") + ' XP</span><span>' + (nextXp ? nextXp.toLocaleString("ru-RU") + ' XP до уровня ' + (level + 1) : 'Максимальный уровень') + '</span></div>' +
       '<p class="level-howto">Опыт начисляется за прокрутки, редкие номера, сделки, задания и достижения.</p>' +
@@ -1297,6 +1298,49 @@ function renderProfile(me) {
       '<div><small>В игре с</small><b>' + date + '</b></div></div>' +
       '<div class="profile-rarest"><small>Самый редкий номер</small><div class="profile-rarest-plate">' + rarest + '</div></div>';
 }
+function showLevelInfo(currentLevel) {
+    const levels = [
+        { level: 1, title: "Новичок" },
+        { level: 5, title: "Любитель номеров" },
+        { level: 10, title: "Коллекционер" },
+        { level: 15, title: "Знаток дорог" },
+        { level: 20, title: "Эксперт" },
+        { level: 30, title: "Мастер номеров" },
+        { level: 40, title: "Ветеран" },
+        { level: 50, title: "Легенда NUMBER RUSH" }
+    ];
+    document.querySelector(".levels-info-overlay")?.remove();
+    const overlay = document.createElement("div");
+    overlay.className = "plate-details-overlay levels-info-overlay";
+    overlay.innerHTML = `
+        <section class="plate-details-modal levels-info-modal" role="dialog" aria-modal="true" aria-labelledby="levels-info-title">
+            <button type="button" class="plate-details-close" aria-label="Закрыть">×</button>
+            <div class="levels-info-kicker">ПУТЬ ИГРОКА</div>
+            <h3 id="levels-info-title">ЗВАНИЯ И УРОВНИ</h3>
+            <p class="levels-info-note">Новое звание открывается при достижении указанного уровня.</p>
+            <div class="levels-info-list">${levels.map(item => `
+                <div class="levels-info-item ${currentLevel >= item.level ? "is-unlocked" : ""} ${currentLevel >= item.level && (!levels.find(next => next.level > item.level) || currentLevel < (levels.find(next => next.level > item.level)?.level || 101)) ? "is-current" : ""}">
+                    <span class="levels-info-number">УР. ${item.level}</span>
+                    <strong>${escapeHtml(item.title)}</strong>
+                    <small>${currentLevel >= item.level ? "Открыто" : "Ещё закрыто"}</small>
+                </div>`).join("")}</div>
+        </section>`;
+    const close = () => {
+        overlay.remove();
+        document.removeEventListener("keydown", onEscape);
+    };
+    const onEscape = event => { if (event.key === "Escape") close(); };
+    overlay.addEventListener("click", event => {
+        if (event.target === overlay || event.target.closest(".plate-details-close")) close();
+    });
+    document.addEventListener("keydown", onEscape);
+    document.body.appendChild(overlay);
+}
+document.addEventListener("click", event => {
+    const button = event.target.closest("[data-open-levels]");
+    if (button) showLevelInfo(Number(window.currentPlayerLevel || 1));
+});
+
 let dailyStreakBonusReady = false;
 let moreDailyNotificationCount = 0;
 let moreAchievementReadyCount = 0;

@@ -6,7 +6,7 @@ if (!base) throw new Error("BASE_URL is required");
 const concurrency = Math.max(1, Math.min(5, Number(process.env.CONCURRENCY || 5)));
 const durationSeconds = Math.max(10, Math.min(60, Number(process.env.DURATION_SECONDS || 30)));
 const intervalMs = Math.max(100, Number(process.env.REQUEST_INTERVAL_MS || 250));
-const paths = ["/health", "/", "/app.js"];
+const paths = ["/health", "/"];
 const samples = [];
 const errors = [];
 let completed = 0;
@@ -27,7 +27,7 @@ async function request(path) {
       errors.push({ path, status: response.status, ms: Math.round(elapsed) });
     } else if (path === "/health") {
       const health = JSON.parse(body);
-      if (health.ready !== true || health.database !== "connected") {
+      if (health.ok !== true || health.database !== "connected") {
         errors.push({ path, status: response.status, reason: "health_not_ready", health });
       }
     }

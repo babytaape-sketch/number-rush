@@ -1,4 +1,4 @@
-name: Number Rush bounded read-only load test
+name: Number Rush bounded read-only Amvera load test
 
 on:
   push:
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: number-rush-production-load-test
+  group: number-rush-amvera-load-test
   cancel-in-progress: false
 
 jobs:
@@ -32,25 +32,18 @@ jobs:
         run: node --check scripts/readonly_load_test.mjs
       - name: Prepare reports
         run: mkdir -p load-test-reports
-      - name: Warm up and measure staging Worker and D1 readiness
+      - name: Measure Amvera production with bounded read-only traffic
         env:
-          BASE_URL: https://number-rush-staging.babytaape.workers.dev
-          CONCURRENCY: "5"
+          BASE_URL: https://number-rush-daniilpnmrv.mia0.amvera.tech
+          CONCURRENCY: "3"
           DURATION_SECONDS: "30"
-          REQUEST_INTERVAL_MS: "250"
-        run: node scripts/readonly_load_test.mjs | tee load-test-reports/staging.json
-      - name: Measure production Worker and D1 readiness with bounded read-only traffic
-        env:
-          BASE_URL: https://number-rush-production.babytaape.workers.dev
-          CONCURRENCY: "5"
-          DURATION_SECONDS: "30"
-          REQUEST_INTERVAL_MS: "250"
-        run: node scripts/readonly_load_test.mjs | tee load-test-reports/production.json
+          REQUEST_INTERVAL_MS: "500"
+        run: node scripts/readonly_load_test.mjs | tee load-test-reports/amvera-production.json
       - name: Upload latency and throughput report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: number-rush-load-test-${{ github.run_id }}
+          name: number-rush-amvera-load-test-${{ github.run_id }}
           path: load-test-reports/
           retention-days: 90
           if-no-files-found: warn

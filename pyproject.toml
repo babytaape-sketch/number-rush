@@ -3,21 +3,15 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "number-rush-cloudflare"
-version = "0.2.0"
-description = "NUMBER RUSH FastAPI migration for Cloudflare Workers"
-requires-python = ">=3.13"
+name = "number-rush"
+version = "1.0.0"
+description = "NUMBER RUSH Telegram Mini App hosted on Amvera"
+requires-python = ">=3.11"
 dependencies = [
-  "fastapi",
+  "fastapi==0.115.12",
+  "uvicorn[standard]==0.34.2",
+  "python-dotenv==1.1.0",
 ]
 
 [tool.setuptools]
-packages = []
-py-modules = []
-
-[dependency-groups]
-dev = [
-  "workers-py",
-  "workers-runtime-sdk",
-  "python-dotenv",
-]
+packages = ["app"]

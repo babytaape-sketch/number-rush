@@ -12,11 +12,24 @@ jobs:
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
     steps:
-      - name: Set and verify the bot's default Mini App menu button
+      - name: Verify bot identity, set and verify the Mini App menu
         shell: bash
         run: |
           set -euo pipefail
           test -n "$TELEGRAM_BOT_TOKEN" || { echo "Missing TELEGRAM_BOT_TOKEN repository secret"; exit 1; }
+
+          curl --silent --show-error --fail \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getMe" \
+            > /tmp/get-me.json
+          python - <<'PY'
+          import json
+          d=json.load(open("/tmp/get-me.json"))
+          bot=d.get("result", {})
+          username=bot.get("username", "")
+          print("GitHub Actions token belongs to Telegram bot:", "@" + username)
+          assert d.get("ok") is True and username.lower() == "number_rush_bot", "Unexpected bot identity; menu was not changed."
+          PY
+
           curl --silent --show-error --fail \
             --request POST \
             --data-urlencode 'menu_button={"type":"web_app","text":"Играть","web_app":{"url":"https://number-rush-ru-daniilpnmrv.msk1.amvera.tech/"}}' \
@@ -27,6 +40,7 @@ jobs:
           d=json.load(open("/tmp/set-menu.json"))
           assert d.get("ok") is True, d
           PY
+
           curl --silent --show-error --fail \
             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getChatMenuButton" \
             > /tmp/get-menu.json

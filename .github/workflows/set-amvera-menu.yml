@@ -19,7 +19,7 @@ jobs:
           test -n "$TELEGRAM_BOT_TOKEN" || { echo "Missing TELEGRAM_BOT_TOKEN repository secret"; exit 1; }
           curl --silent --show-error --fail \
             --request POST \
-            --data-urlencode 'menu_button={"type":"web_app","text":"Играть","web_app":{"url":"https://number-rush-daniilpnmrv.mia0.amvera.tech/"}}' \
+            --data-urlencode 'menu_button={"type":"web_app","text":"Играть","web_app":{"url":"https://number-rush-ru-daniilpnmrv.msk1.amvera.tech/"}}' \
             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setChatMenuButton" \
             > /tmp/set-menu.json
           python - <<'PY'
@@ -35,7 +35,7 @@ jobs:
           d=json.load(open("/tmp/get-menu.json"))
           button=d.get("result", {})
           url=(button.get("web_app") or {}).get("url", "").rstrip("/")
-          expected="https://number-rush-daniilpnmrv.mia0.amvera.tech"
+          expected="https://number-rush-ru-daniilpnmrv.msk1.amvera.tech"
           assert d.get("ok") is True and url == expected, d
           print("Verified Telegram menu button URL:", url)
           PY

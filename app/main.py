@@ -2817,7 +2817,7 @@ def start_telegram_bot():
         daemon=True
     ).start()
 
-# Keep the Render fallback compatible with Cloudflare's root asset URLs.
+# Serve the Mini App frontend from the application root.
 app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web-root")
 
 

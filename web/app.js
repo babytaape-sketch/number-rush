@@ -2008,8 +2008,7 @@ async function refresh({ afterSpin = false } = {}) {
     renderAchievements(achievements);
 
     if (!afterSpin) {
-        // Cloudflare returns the paginated envelope; the Render reserve API
-        // still returns a legacy array, which remains fully supported.
+        // The market API may return either a paginated envelope or a legacy array.
         const marketPage = Array.isArray(latestMarket)
             ? { items: latestMarket, next_cursor: null, has_more: false }
             : latestMarket;

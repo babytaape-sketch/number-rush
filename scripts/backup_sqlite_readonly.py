@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create and verify a consistent, read-only backup of the Render SQLite DB.
+"""Create and verify a consistent, read-only backup of the Amvera SQLite DB.
 
 The SQLite backup API includes committed WAL data and does not modify the source.
 The output contains private player/payment data: keep it out of Git and logs.

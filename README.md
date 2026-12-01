@@ -1,43 +1,34 @@
-# NUMBER RUSH v3 — исправленный стартовый проект
+# NUMBER RUSH
 
-В этой версии правильная структура каталогов:
-- `app/main.py` — FastAPI backend
-- `web/index.html`, `web/style.css`, `web/app.js` — Telegram Mini App интерфейс
-- `requirements.txt` — зависимости
-- `render.yaml` — пример конфигурации Render
+Основная и единственная рабочая версия проекта размещается на Amvera.
 
-## Запуск локально
+## Production
+
+- Приложение: https://number-rush-daniilpnmrv.mia0.amvera.tech/
+- Backend: FastAPI (`app/main.py`)
+- Frontend Telegram Mini App: `web/`
+- База данных: SQLite на постоянном диске Amvera (`/data/number_rush.db`)
+- Команда запуска: `uvicorn app.main:app --host 0.0.0.0 --port 80`
+
+## Переменные окружения Amvera
+
+- `BOT_TOKEN` — токен Telegram-бота (секрет).
+- `DATABASE_PATH=/data/number_rush.db`
+- `DEV_MODE=false`
+
+## Telegram
+
+И inline-кнопка команды `/start`, и постоянная кнопка меню должны вести на Amvera URL выше.
+
+Workflow GitHub Actions **Set Telegram Mini App menu to Amvera** устанавливает глобальную кнопку меню на этот адрес. Не переключайте Telegram Mini App на сторонние backend-платформы.
+
+## Локальный запуск
+
 Требуется Python 3.11+.
 
 ```bash
-python -m venv .venv
-# Windows:
-.venv\\Scripts\\activate
-# macOS/Linux:
-source .venv/bin/activate
-
 pip install -r requirements.txt
-cp .env.example .env
 uvicorn app.main:app --reload
 ```
-Откройте http://127.0.0.1:8000
 
-## Загрузка на GitHub
-Загрузите ВСЁ содержимое этой папки в корень репозитория, сохраняя папки `app` и `web`.
-Не загружайте `.env`. Файл `.env.example` безопасен: в нём только заглушка токена.
-
-## Render
-Подключите репозиторий в Render как Web Service. Build command:
-`pip install -r requirements.txt`
-
-Start command:
-`uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-
-Для теста оставьте `DEV_MODE=true`. Для публичного запуска обязательно:
-1. Установить `DEV_MODE=false`.
-2. Добавить `BOT_TOKEN` в Environment Variables Render (не в GitHub).
-3. Настроить постоянный диск для SQLite или подключить управляемую базу данных.
-4. Настроить HTTPS URL Mini App через BotFather.
-
-## Важно
-Это стартовый демонстрационный проект, не готовый коммерческий релиз. DEV_MODE даёт тестового пользователя и не должен оставаться включённым в публичной версии. В текущем прототипе нет Telegram Stars, пользовательских переводов, полноценной админ-панели и защиты от злоупотреблений. Не используйте реальные деньги и не обещайте вывод средств.
+Для локальной разработки используйте отдельную тестовую базу и не меняйте production-переменные Amvera.

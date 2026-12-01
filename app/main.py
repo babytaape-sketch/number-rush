@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .plate_knowledge import analyze_standard_plate
-from cloudflare.leaderboard import LEADERBOARD_QUERY, build_rankings, build_best_plate_ranking
+from .leaderboard import LEADERBOARD_QUERY, build_rankings, build_best_plate_ranking
 
 
 load_dotenv()
@@ -1692,7 +1692,10 @@ def home():
 
 @app.get("/health")
 def health():
-    return {"ok": True, "service": "NUMBER RUSH"}
+    # Read-only database check: does not modify player data or schema.
+    with db() as con:
+        con.execute("SELECT 1").fetchone()
+    return {"ok": True, "service": "NUMBER RUSH", "database": "connected"}
 
 
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")

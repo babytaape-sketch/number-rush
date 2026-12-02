@@ -1187,6 +1187,13 @@ def classify_plate(letters, digits, region_code):
         if _rarity_rank(base) < _rarity_rank("Rare"):
             base = "Rare"
 
+    # An exact match between the three digits and the selected region code
+    # is an additional rarity factor when either letters or digits repeat.
+    exact_region_match = region_digit_match_kind(digits, region_code) == "exact"
+    if exact_region_match and (repeated_letters or repeated_digits):
+        if _rarity_rank(base) < _rarity_rank("Rare"):
+            base = "Rare"
+
     # These four word series are at least Rare (except 000); strong patterns can rank higher.
     if letters in RARE_WITH_PLAIN_DIGITS and digits != "000":
         if _rarity_rank(base) < _rarity_rank("Rare"):
@@ -2895,6 +2902,37 @@ with db() as con:
                 and len(set(digits)) < 3
                 and digits != "000"
             ):
+                current = con.execute("SELECT rarity FROM plates WHERE id=?", (row["id"],)).fetchone()
+                if current and _rarity_rank(current["rarity"]) < _rarity_rank("Rare"):
+                    con.execute("UPDATE plates SET rarity='Rare' WHERE id=?", (row["id"],))
+        con.execute("""
+            UPDATE users SET rare_plates=(
+                SELECT COUNT(*) FROM plates
+                WHERE plates.owner_id=users.user_id
+                AND plates.rarity IN ('Rare','Epic','Legendary','Mythic')
+            )
+        """)
+        con.execute(
+            "INSERT INTO app_migrations (migration_id, applied_at) VALUES (?, ?)",
+            (migration_id, int(time.time()))
+        )
+
+
+# Exact region match combined with either repeated letters or repeated digits is at least Rare.
+with db() as con:
+    migration_id = "region_match_with_repeated_pattern_min_rare_2026_12"
+    if not con.execute("SELECT 1 FROM app_migrations WHERE migration_id=?", (migration_id,)).fetchone():
+        rows = con.execute("SELECT id, number FROM plates").fetchall()
+        for row in rows:
+            parts = str(row["number"] or "").strip().split()
+            if len(parts) != 2 or len(parts[0]) != 6:
+                continue
+            body, region_code = parts
+            letters, digits = body[0] + body[4:6], body[1:4]
+            exact_region_match = region_digit_match_kind(digits, region_code) == "exact"
+            repeated_letters = len(set(letters)) < 3
+            repeated_digits = len(set(digits)) < 3
+            if exact_region_match and (repeated_letters or repeated_digits) and digits != "000":
                 current = con.execute("SELECT rarity FROM plates WHERE id=?", (row["id"],)).fetchone()
                 if current and _rarity_rank(current["rarity"]) < _rarity_rank("Rare"):
                     con.execute("UPDATE plates SET rarity='Rare' WHERE id=?", (row["id"],))

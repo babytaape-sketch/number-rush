@@ -1179,6 +1179,14 @@ def classify_plate(letters, digits, region_code):
     else:
         base = "Common"
 
+    # A repeated letter pair together with a repeated digit pair is at least Rare.
+    # This combines two independent visual features (e.g. В008ВР 08).
+    repeated_letters = len(set(letters)) < 3
+    repeated_digits = len(set(digits)) < 3
+    if repeated_letters and repeated_digits and digits != "000":
+        if _rarity_rank(base) < _rarity_rank("Rare"):
+            base = "Rare"
+
     # These four word series are at least Rare (except 000); strong patterns can rank higher.
     if letters in RARE_WITH_PLAIN_DIGITS and digits != "000":
         if _rarity_rank(base) < _rarity_rank("Rare"):
@@ -2858,6 +2866,38 @@ with db() as con:
             letters, digits = body[0] + body[4:6], body[1:4]
             if len(set(letters)) == 1 and len(set(digits)) == 1 and digits != "000":
                 con.execute("UPDATE plates SET rarity='Legendary' WHERE id=?", (row["id"],))
+        con.execute("""
+            UPDATE users SET rare_plates=(
+                SELECT COUNT(*) FROM plates
+                WHERE plates.owner_id=users.user_id
+                AND plates.rarity IN ('Rare','Epic','Legendary','Mythic')
+            )
+        """)
+        con.execute(
+            "INSERT INTO app_migrations (migration_id, applied_at) VALUES (?, ?)",
+            (migration_id, int(time.time()))
+        )
+
+
+# Reclassify existing plates with the combined repeated-letter + repeated-digit rule.
+with db() as con:
+    migration_id = "combined_letter_digit_pairs_min_rare_2026_12"
+    if not con.execute("SELECT 1 FROM app_migrations WHERE migration_id=?", (migration_id,)).fetchone():
+        rows = con.execute("SELECT id, number FROM plates").fetchall()
+        for row in rows:
+            parts = str(row["number"] or "").strip().split()
+            if len(parts) != 2 or len(parts[0]) != 6:
+                continue
+            body, region_code = parts
+            letters, digits = body[0] + body[4:6], body[1:4]
+            if (
+                len(set(letters)) < 3
+                and len(set(digits)) < 3
+                and digits != "000"
+            ):
+                current = con.execute("SELECT rarity FROM plates WHERE id=?", (row["id"],)).fetchone()
+                if current and _rarity_rank(current["rarity"]) < _rarity_rank("Rare"):
+                    con.execute("UPDATE plates SET rarity='Rare' WHERE id=?", (row["id"],))
         con.execute("""
             UPDATE users SET rare_plates=(
                 SELECT COUNT(*) FROM plates

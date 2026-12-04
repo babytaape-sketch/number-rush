@@ -4,7 +4,7 @@
 
 ## Production
 
-- Приложение: https://number-rush-daniilpnmrv.mia0.amvera.tech/
+- Приложение: https://number-rush-ru-daniilpnmrv.msk1.amvera.tech/
 - Backend: FastAPI (`app/main.py`)
 - Frontend Telegram Mini App: `web/`
 - База данных: SQLite на постоянном диске Amvera (`/data/number_rush.db`)
